@@ -1,15 +1,77 @@
 # Sistema de Gestão de Produção Industrial
 
-Versão 0.3.0 — etapa 3. Frontend demonstrativo para acompanhamento de operações industriais. O projeto não possui nome comercial, servidor de API, banco de dados ou autenticação nesta etapa.
+> **Status: em desenvolvimento ativo** — versão 0.4.0 (etapa 04).
+> Projeto de portfólio em evolução. Ainda não indicado para uso em operação industrial real.
+
+Frontend demonstrativo para acompanhamento de operações industriais. O projeto não possui nome comercial, servidor de API, banco de dados ou autenticação nesta etapa.
+
+## Roadmap
+
+- [x] Etapa 01 — Estrutura inicial e identidade visual
+- [x] Etapa 02 — Dashboard, detalhes e experiência do usuário
+- [x] Etapa 03 — Cadastros de produtos, setores e operadores
+- [x] Etapa 04 — Regras de negócio e controle de produção
+- [ ] Etapa 05 — Controle de paradas e qualidade
+- [ ] Etapa 06 — Indicadores industriais e OEE
+- [ ] Etapa 07 — Backend Java / Spring Boot
+- [ ] Etapa 08 — PostgreSQL e integração frontend/backend
+- [ ] Etapa 09 — Autenticação, permissões e segurança
+- [ ] Etapa 10 — Testes finais, Docker, CI/CD e documentação
 
 ## Funcionalidades
 
-- **Visão geral:** produção, qualidade, refugo e máquinas operando; gráfico diário com filtro de hoje, 7 ou 30 dias; situação das máquinas, progresso das ordens e manutenções pendentes.
+- **Visão geral:** produção, qualidade, refugo e máquinas disponíveis; gráfico diário com filtro de hoje, 7 ou 30 dias; situação das máquinas, progresso das ordens e manutenções pendentes.
 - **Máquinas:** cadastro, edição, exclusão, busca, filtro por status, setor e capacidade de peças por hora.
 - **Ordens de produção:** produto, máquina, quantidade planejada, prazo, prioridade e status; progresso calculado a partir de peças aprovadas.
 - **Apontamentos:** ordem, data, turno, operador, peças aprovadas, rejeitadas e motivo do refugo.
 - **Manutenção:** intervenções preventivas/corretivas, data, responsável, descrição e status.
 - **Persistência local:** alterações no localStorage; botão para restaurar dados de exemplo. A exclusão de máquinas e ordens vinculadas é bloqueada para preservar as referências.
+
+## Novidades da etapa 4
+
+- Fluxo explícito de ordens: planejada, em produção, pausada, concluída e cancelada.
+- Início e retomada exigem máquina com situação Operando, nenhuma manutenção em execução e nenhuma outra ordem em produção.
+- Pausa e cancelamento exigem motivo. Pausa libera a máquina. Conclusão exige atingir a meta de aprovadas e libera a reserva da ordem; cancelamento preserva os apontamentos.
+- Apontamentos somente durante uma ordem em produção sem conflito de máquina. O operador deve estar cadastrado e ativo para novos vínculos. A quantidade aprovada acumulada não pode aumentar além da meta; refugos não contam para atingir a meta. Para ordens antigas já acima da meta, correções que não aumentam o excedente são permitidas.
+- Datas não podem ser futuras nem anteriores ao início registrado nesta versão. Não são inventadas datas de início para registros importados.
+- Produto e máquina não podem mudar após iniciar a ordem ou registrar produção; a meta pode ser ajustada, mas não para menos do que já foi aprovado. Ordens finalizadas bloqueiam edição e exclusão da ordem e de seus apontamentos.
+- Só é possível excluir uma ordem ainda planejada, sem apontamentos. Apontamentos de ordens em produção podem ser corrigidos ou excluídos, registrando os eventos.
+- Bloqueio de indisponibilização da máquina ou início de manutenção enquanto houver ordem em produção. Manutenções em execução também impedem início/retomada. Não há alteração automática do status físico da máquina ao terminar uma manutenção.
+- Histórico de operações da ordem com eventos de criação, importação, edição, início, pausa, retomada, conclusão, cancelamento e registro/edição/exclusão de apontamentos.
+- Disponibilidade da máquina no dashboard e listagem: Disponível (operacional, sem reserva), Em uso (operacional, com ordem ativa) ou Indisponível (parada, manutenção ou manutenção em execução).
+- Histórico local é demonstrativo: data/hora do dispositivo, sem identificação de usuário ou garantia de inviolabilidade, não substitui auditoria de produção.
+
+### Fluxo de produção
+
+```mermaid
+stateDiagram-v2
+    [*] --> Planejada
+    Planejada --> EmProducao: Iniciar / máquina disponível
+    EmProducao --> Pausada: Pausar / motivo
+    Pausada --> EmProducao: Retomar / máquina disponível
+    EmProducao --> Concluida: Meta atingida
+    Pausada --> Concluida: Meta atingida
+    Planejada --> Cancelada: Motivo
+    EmProducao --> Cancelada: Motivo
+    Pausada --> Cancelada: Motivo
+    Concluida --> [*]
+    Cancelada --> [*]
+    state "Em produção" as EmProducao
+    state "Concluída" as Concluida
+```
+
+### Teste rápido
+
+1. Abra **Máquinas**, filtre por Disponível e escolha uma máquina.
+2. Crie uma ordem com produto e máquina escolhidos; ela aparecerá como planejada.
+3. Clique no nome do produto para acessar os detalhes e iniciar produção.
+4. Registre aprovadas e refugos pelo botão **Novo apontamento**. Tente exceder a meta para verificar o bloqueio.
+5. Pause com um motivo, retome e conclua após atingir a meta. Consulte o histórico.
+6. A máquina ficará disponível novamente se estiver operacional e sem manutenção em execução.
+
+### Migração para a etapa 4
+
+No mesmo navegador, perfil e endereço/porta, a versão lê primeiro seus dados de `industrial-demo-v3` (se existirem) ou migra a versão anterior `industrial-demo-v1`. A etapa 4 grava em `industrial-demo-v4`. As chaves antigas permanecem intactas. Ordens importadas recebem apenas um evento de importação no horário real da migração, sem reconstruir um histórico que não existia. Se existirem ordens antigas simultâneas na mesma máquina, os novos apontamentos ficam bloqueados até resolver o conflito (pausar ou encerrar as ordens excedentes). Não há sincronização reversa com versões anteriores.
 
 ## Novidades da etapa 3
 
@@ -24,7 +86,7 @@ Versão 0.3.0 — etapa 3. Frontend demonstrativo para acompanhamento de operaç
 
 ### Compatibilidade com a etapa 1 e 2
 
-Ao abrir a etapa 3 pela primeira vez **no mesmo navegador, perfil e endereço/porta**, o sistema lê a chave anterior `industrial-demo-v1`, cria os cadastros a partir dos nomes já existentes e grava os novos dados em `industrial-demo-v3`. Os IDs, quantidades, datas, ordens, máquinas, apontamentos e registros de manutenção são mantidos. Os códigos e matrículas importados são IDs provisórios, editáveis, e o setor principal de operadores importados fica sem definição para evitar suposições. A versão anterior não é alterada; alterações posteriores na etapa 3 não são sincronizadas de volta. Nomes de cadastros passam a refletir a informação atual, não um histórico de renomeações. Não há sincronização entre computadores.
+Na etapa 3, ao abrir pela primeira vez **no mesmo navegador, perfil e endereço/porta**, o sistema lê a chave anterior `industrial-demo-v1`, cria os cadastros a partir dos nomes já existentes e grava os novos dados em `industrial-demo-v3`. Os IDs, quantidades, datas, ordens, máquinas, apontamentos e registros de manutenção são mantidos. Os códigos e matrículas importados são IDs provisórios, editáveis, e o setor principal de operadores importados fica sem definição para evitar suposições. A versão anterior não é alterada; alterações posteriores na etapa 3 não são sincronizadas de volta. Nomes de cadastros passam a refletir a informação atual, não um histórico de renomeações. Não há sincronização entre computadores.
 
 ### Relacionamentos do modelo
 
@@ -58,7 +120,7 @@ erDiagram
 4. Filtre a listagem de apontamentos por uma ordem e exporte o CSV. A exportação contém o conjunto filtrado inteiro.
 5. Em uma tela de celular, as linhas das tabelas são apresentadas em cartões.
 
-As datas e alertas usam o dia local do dispositivo. Uma ordem concluída não fica atrasada; uma manutenção concluída não gera pendência. A data de conclusão real e o histórico de alterações de status ainda não são registrados.
+As datas e alertas usam o dia local do dispositivo. Uma ordem concluída não fica atrasada; uma manutenção concluída não gera pendência. A etapa 4 passa a registrar os horários das transições realizadas nela; não há horários históricos para ordens importadas.
 
 ## Requisitos
 
@@ -126,17 +188,17 @@ Angular 20, TypeScript, roteamento Angular Router, signals e formulários Angula
 
 - Produção = aprovadas + rejeitadas.
 - Qualidade = aprovadas / produção × 100, quando há produção.
-- Progresso de uma ordem = aprovadas vinculadas / quantidade planejada × 100. A barra visual é limitada a 100%, mas o percentual pode ultrapassar 100%.
+- Progresso de uma ordem = aprovadas vinculadas / quantidade planejada × 100. A barra visual é limitada a 100%; o percentual pode ultrapassar 100% se houver registros antigos acima da meta. Novos apontamentos não podem aumentar o excedente.
 - O filtro de período se aplica aos apontamentos, não aos estados atuais das máquinas/ordens/manutenções.
 - Os dados fictícios são gerados com base na data local ao iniciar sem dados ou restaurar o exemplo.
 - OEE não é exibido como indicador real: o cálculo necessita também de disponibilidade e desempenho com tempos produtivos confiáveis.
 
 ## Limites da etapa
 
-- Dados são fictícios e ficam restritos ao navegador/dispositivo; não há sincronização entre usuários.
-- Status de máquinas, ordens e manutenção são alterados manualmente.
+- Dados são fictícios e ficam restritos ao navegador/dispositivo; não há sincronização entre usuários nem controle de concorrência em várias abas.
+- Status físico das máquinas e manutenção são atualizados manualmente, com validações; ordens usam o fluxo de status implementado na etapa 4.
 - A interface não é um sistema de produção industrial pronto para uso empresarial.
-- Próximas etapas: regras de produção, implementar API Spring Boot/PostgreSQL, controle de paradas, autenticação e permissões, relatórios, OEE e testes de integração.
+- Próximas etapas: controle de paradas e qualidade, implementar API Spring Boot/PostgreSQL, autenticação e permissões, relatórios, OEE e testes de integração.
 
 ## Publicar no GitHub
 
@@ -151,13 +213,23 @@ git remote add origin https://github.com/SEU-USUARIO/gestao-producao-industrial.
 git push -u origin main
 ```
 
+Para atualizar um repositório já criado, mantenha a pasta oculta `.git` do seu projeto, copie os arquivos da nova versão para dentro da mesma pasta e execute:
+
+```powershell
+git status
+git add .
+git commit -m "feat: regras e controle de producao"
+git push
+```
+
 O .gitignore exclui dependências instaladas, cache e build. Mantenha package-lock.json no repositório para reproduzir a instalação.
 
-## Validação da versão 0.3.0
+## Validação da versão 0.4.0
 
 - Compilação de produção validada com Node.js 24.
-- Testes de regras de negócio: 20 aprovados.
-- Verificação em Chromium: navegação, cadastros de setor, produto e operador; exclusão de produto sem vínculos, edição de máquina e manutenção contextual; criação de máquina, ordem e apontamento por vínculos; motivo de refugo obrigatório; bloqueio de duplicidade e exclusão vinculada; inativação preservando vínculos e impedindo novos; renomeação refletida no detalhe; filtros, CSV, persistência após recarregar, migração de instalação anterior; viewport de 390 px. Sem erros JavaScript observados nos fluxos testados.
+- Testes de regras de negócio: 32 aprovados.
+- Verificação em Chromium: ciclo de criação, início, pausa, retomada, cancelamento e conclusão; conflito de máquina; bloqueios de manutenção, motivo do refugo e quantidade acima da meta; histórico persistente, restrições de registro encerrado, filtro de disponibilidade, migração e layout em 390 px.
+- Regressão no navegador dos cadastros, edição, exclusão, inativação, vínculos, filtros, CSV, manutenção e migração de versões anteriores também aprovada.
 - O teste de navegador foi executado no ambiente de desenvolvimento do projeto. A suíte entregue em `tests/` é a de regras de negócio; não requer navegador.
 - O npm pode emitir avisos de depreciação de dependências transitivas e do pacote de ícones. A compilação não apresentou erros. Uma atualização e auditoria de dependências deve preceder a publicação em produção.
 

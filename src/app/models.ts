@@ -1,8 +1,11 @@
 export type MachineStatus = 'Operando' | 'Parada' | 'Manutenção';
-export type OrderStatus = 'Planejada' | 'Em produção' | 'Concluída';
+export type OrderStatus = 'Planejada' | 'Em produção' | 'Pausada' | 'Concluída' | 'Cancelada';
+export type OrderAction = 'start'|'pause'|'resume'|'finish'|'cancel';
+export type ProductionEventType = 'Criada'|'Importada'|'Iniciada'|'Pausada'|'Retomada'|'Concluída'|'Cancelada'|'Ordem editada'|'Apontamento registrado'|'Apontamento editado'|'Apontamento excluído';
+export interface ProductionEvent {id:string; type:ProductionEventType; timestamp:string; detail:string; status:OrderStatus}
 export type MaintenanceStatus = 'Agendada' | 'Em execução' | 'Concluída';
 export interface Machine { id: string; name: string; sectorId: string; status: MachineStatus; capacity: number }
-export interface Order { id: string; productId: string; machineId: string; target: number; due: string; priority: 'Normal'|'Alta'|'Urgente'; status: OrderStatus }
+export interface Order { id: string; productId: string; machineId: string; target: number; due: string; priority: 'Normal'|'Alta'|'Urgente'; status: OrderStatus; history:ProductionEvent[] }
 export interface Entry { id: string; orderId: string; date: string; shift: string; operatorId: string; good: number; scrap: number; reason: string }
 export interface Maintenance { id: string; machineId: string; type: 'Preventiva'|'Corretiva'; date: string; responsible: string; description: string; status: MaintenanceStatus }
 export type CatalogStatus = 'Ativo'|'Inativo';
@@ -14,13 +17,14 @@ export type Collection = keyof IndustrialData;
 export type CatalogCollection = 'sectors'|'products'|'operators';
 export type RecordData = Machine | Order | Entry | Maintenance | Sector | Product | Operator;
 type LegacyMachine=Omit<Machine,'sectorId'>&{sector:string};
-type LegacyOrder=Omit<Order,'productId'>&{product:string};
+type LegacyOrder=Omit<Order,'productId'|'history'>&{product:string};
 type LegacyEntry=Omit<Entry,'operatorId'>&{operator:string};
 export interface LegacyData {machines:LegacyMachine[];orders:LegacyOrder[];entries:LegacyEntry[];maintenance:Maintenance[]}
 export function day(offset = 0, base = new Date()): string {
   const d = new Date(base); d.setDate(d.getDate() + offset);
   return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
 }
+export function validDate(value:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const parsed=new Date(value+'T12:00:00');return Number.isFinite(parsed.getTime())&&day(0,parsed)===value;}
 export function totals(entries: Entry[]) {
   const good = entries.reduce((a,e)=>a+e.good,0), scrap = entries.reduce((a,e)=>a+e.scrap,0);
   return { good, scrap, produced: good+scrap, quality: good+scrap ? good/(good+scrap)*100 : null };
@@ -83,9 +87,9 @@ export function migrateLegacy(old:LegacyData):IndustrialData {
     operators.push({id:key,registration:key,name,sectorId:'',status:'Ativo'});return key;
   }
   const machines=old.machines.map(({sector:name,...m})=>({...m,sectorId:sector(name)}));
-  const orders=old.orders.map(({product:name,...o})=>({...o,productId:product(name)}));
+  const orders=old.orders.map(({product:name,...o})=>({...o,productId:product(name),history:[]}));
   const entries=old.entries.map(({operator:name,...e})=>({...e,operatorId:operator(name)}));
-  return {machines,orders,entries,maintenance:old.maintenance.map(m=>({...m})),sectors,products,operators};
+  return migrateProduction({machines,orders,entries,maintenance:old.maintenance.map(m=>({...m})),sectors,products,operators});
 }
 export function makeSeed():IndustrialData {
   const data=migrateLegacy(makeLegacySeed());
@@ -109,21 +113,103 @@ export function validateCatalogLink(data:IndustrialData,collection:CatalogCollec
   if(item.status==='Inativo'&&id!==previousId)return 'Não é possível vincular um cadastro inativo.';
   return null;
 }
+export function appendEvent(order:Order,type:ProductionEventType,detail:string,timestamp=new Date().toISOString()):Order{
+  const history=order.history??[];
+  const sequence=Math.max(0,...history.map(e=>Number(e.id.split('-').at(-1))||0))+1;
+  return {...order,history:[...history,{id:order.id+'-EV-'+sequence,type,timestamp,detail,status:order.status}]};
+}
+/** Preserve original operational state and record the actual migration time only. */
+export function migrateProduction(data:Omit<IndustrialData,'orders'>&{orders:(Omit<Order,'history'>&{history?:ProductionEvent[]})[]},timestamp=new Date().toISOString()):IndustrialData{
+  return {...data,orders:data.orders.map(o=>{
+    const normalized:Order={...o,history:o.history??[]};
+    return normalized.history.length?normalized:appendEvent(normalized,'Importada','Estado anterior preservado: '+o.status+'. Não há horários históricos nesta versão.',timestamp);
+  })};
+}
+export function isOpen(status:OrderStatus){return status!=='Concluída'&&status!=='Cancelada';}
+export function activeOrdersFor(data:IndustrialData,machineId:string){return data.orders.filter(o=>o.machineId===machineId&&o.status==='Em produção');}
+export function machineAvailability(data:IndustrialData,machineId:string,ignoreOrderId=''):'Disponível'|'Em uso'|'Indisponível'{
+  const m=data.machines.find(m=>m.id===machineId);
+  if(!m||m.status!=='Operando'||data.maintenance.some(x=>x.machineId===machineId&&x.status==='Em execução'))return 'Indisponível';
+  if(activeOrdersFor(data,machineId).some(o=>o.id!==ignoreOrderId))return 'Em uso';
+  return 'Disponível';
+}
+export function transitionError(data:IndustrialData,order:Order,action:OrderAction,reason=''):string|null{
+  if(!isOpen(order.status))return 'Esta ordem já está encerrada.';
+  if(action==='start'&&order.status!=='Planejada'||action==='resume'&&order.status!=='Pausada'||action==='pause'&&order.status!=='Em produção'||action==='finish'&&!['Em produção','Pausada'].includes(order.status))return 'Esta ação não é permitida no estado atual.';
+  if((action==='pause'||action==='cancel')&&!reason.trim())return 'Informe o motivo da '+(action==='pause'?'pausa.':'cancelamento.');
+  if(action==='start'||action==='resume'){
+    const availability=machineAvailability(data,order.machineId,order.id);
+    if(availability==='Em uso')return 'A máquina já possui uma ordem em produção.';
+    if(availability==='Indisponível')return 'A máquina está parada, em manutenção ou indisponível.';
+  }
+  if(action==='finish'&&orderMetrics(order,data.entries).remaining>0)return 'A quantidade aprovada ainda não atingiu a meta planejada.';
+  return null;
+}
+export function transitionOrder(data:IndustrialData,id:string,action:OrderAction,reason='',timestamp=new Date().toISOString()):{data:IndustrialData;error:string|null}{
+  const order=data.orders.find(o=>o.id===id);
+  if(!order)return {data,error:'Ordem não encontrada.'};
+  const error=transitionError(data,order,action,reason);
+  if(error)return {data,error};
+  const next:Record<OrderAction,{status:OrderStatus;type:ProductionEventType;detail:string}>={
+    start:{status:'Em produção',type:'Iniciada',detail:'Produção iniciada.'},
+    pause:{status:'Pausada',type:'Pausada',detail:'Motivo: '+reason.trim()},
+    resume:{status:'Em produção',type:'Retomada',detail:'Produção retomada.'},
+    finish:{status:'Concluída',type:'Concluída',detail:'Meta de peças aprovadas atingida.'},
+    cancel:{status:'Cancelada',type:'Cancelada',detail:'Motivo: '+reason.trim()}
+  };
+  const n=next[action],updated=appendEvent({...order,status:n.status},n.type,n.detail,timestamp);
+  return {data:{...data,orders:data.orders.map(o=>o.id===id?updated:o)},error:null};
+}
+export function entryError(data:IndustrialData,e:Entry,previous?:Entry,today=day()):string|null{
+  const order=data.orders.find(o=>o.id===e.orderId);
+  if(!order)return 'Selecione uma ordem existente.';
+  if(order.status!=='Em produção')return 'Apontamentos só podem ser registrados ou alterados em ordens em produção.';
+  if(previous&&e.orderId!==previous.orderId)return 'O vínculo da ordem não pode ser alterado após registrar o apontamento.';
+  if(machineAvailability(data,order.machineId,order.id)!=='Disponível')return 'Resolva a indisponibilidade ou o conflito da máquina antes de apontar produção.';
+  if(!Number.isSafeInteger(e.good)||!Number.isSafeInteger(e.scrap)||e.good<0||e.scrap<0||e.good+e.scrap<=0)return 'Informe quantidades inteiras não negativas e pelo menos uma peça.';
+  if(e.scrap>0&&!e.reason.trim())return 'Informe o motivo do refugo.';
+  if(!validDate(e.date)||e.date>today)return 'Informe uma data válida, não futura.';
+  const started=order.history.find(h=>h.type==='Iniciada');
+  if(started&&e.date<day(0,new Date(started.timestamp)))return 'A data do apontamento é anterior ao início da ordem.';
+  const current=orderMetrics(order,data.entries).good,after=current-(previous?.good??0)+e.good;
+  if(after>order.target&&after>current)return 'As peças aprovadas ultrapassam a quantidade planejada. Ajuste a meta antes de registrar.';
+  return null;
+}
 export function validateRecord(data:IndustrialData,collection:Collection,record:RecordData):string|null{
   const previous=data[collection].find(r=>r.id===record.id);
   switch(collection){
-    case 'machines':return validateCatalogLink(data,'sectors',(record as Machine).sectorId,(previous as Machine|undefined)?.sectorId);
+    case 'machines':{
+      const m=record as Machine;
+      if(m.status!=='Operando'&&activeOrdersFor(data,m.id).length)return 'Pause as ordens em produção antes de deixar a máquina indisponível.';
+      if(!Number.isSafeInteger(m.capacity)||m.capacity<=0)return 'Informe uma capacidade positiva.';
+      return validateCatalogLink(data,'sectors',m.sectorId,(previous as Machine|undefined)?.sectorId);
+    }
     case 'orders':{
-      const o=record as Order;
+      const o=record as Order,old=previous as Order|undefined;
+      if(!validDate(o.due))return 'Informe um prazo válido.';
+      if(!Number.isSafeInteger(o.target)||o.target<=0)return 'Informe uma meta inteira positiva.';
+      if(!old&&o.status!=='Planejada')return 'Uma nova ordem deve começar como planejada.';
+      if(old){
+        if(!isOpen(old.status))return 'Ordens encerradas não podem ser editadas.';
+        if(o.status!==old.status)return 'Altere a situação pelas ações do fluxo de produção.';
+        if((old.status!=='Planejada'||data.entries.some(e=>e.orderId===o.id))&&(o.machineId!==old.machineId||o.productId!==old.productId))return 'Produto e máquina não podem ser alterados após iniciar a ordem ou registrar produção.';
+        if(o.target<orderMetrics(old,data.entries).good&&o.target!==old.target)return 'A meta não pode ser inferior às peças já aprovadas.';
+      }
       if(!data.machines.some(m=>m.id===o.machineId))return 'Selecione uma máquina existente.';
       return validateCatalogLink(data,'products',o.productId,(previous as Order|undefined)?.productId);
     }
     case 'entries':{
       const e=record as Entry;
-      if(!data.orders.some(o=>o.id===e.orderId))return 'Selecione uma ordem existente.';
-      return validateCatalogLink(data,'operators',e.operatorId,(previous as Entry|undefined)?.operatorId);
+      return entryError(data,e,previous as Entry|undefined)??validateCatalogLink(data,'operators',e.operatorId,(previous as Entry|undefined)?.operatorId);
     }
-    case 'maintenance':return data.machines.some(m=>m.id===(record as Maintenance).machineId)?null:'Selecione uma máquina existente.';
+    case 'maintenance':{
+      const m=record as Maintenance;
+      if(!validDate(m.date))return 'Informe uma data válida.';
+      if(!data.machines.some(x=>x.id===m.machineId))return 'Selecione uma máquina existente.';
+      if(m.status==='Em execução'&&activeOrdersFor(data,m.machineId).length)return 'Pause a ordem em produção antes de iniciar a manutenção.';
+      if(m.status==='Em execução'&&data.maintenance.some(x=>x.id!==m.id&&x.machineId===m.machineId&&x.status==='Em execução'))return 'Já existe uma manutenção em execução nesta máquina.';
+      return null;
+    }
     case 'sectors':case 'products':case 'operators':{
       const item=record as Sector|Product|Operator;
       if(!item.name.trim())return 'Informe o nome.';
@@ -146,7 +232,16 @@ export function validateRecord(data:IndustrialData,collection:Collection,record:
 }
 export function deletionError(data:IndustrialData,collection:Collection,id:string):string|null{
   if(collection==='machines'&&(data.orders.some(o=>o.machineId===id)||data.maintenance.some(m=>m.machineId===id)))return 'Esta máquina possui ordens ou manutenções vinculadas.';
-  if(collection==='orders'&&data.entries.some(e=>e.orderId===id))return 'Esta ordem possui apontamentos vinculados.';
+  if(collection==='orders'){
+    const o=data.orders.find(o=>o.id===id);
+    if(data.entries.some(e=>e.orderId===id))return 'Esta ordem possui apontamentos vinculados.';
+    if(o&&o.status!=='Planejada')return 'Somente ordens planejadas sem apontamentos podem ser excluídas.';
+  }
+  if(collection==='entries'){
+    const e=data.entries.find(e=>e.id===id);
+    if(e&&data.orders.find(o=>o.id===e.orderId)?.status!=='Em produção')return 'Apontamentos de ordens que não estão em produção não podem ser excluídos.';
+  }
+  if(collection==='maintenance'&&data.maintenance.find(m=>m.id===id)?.status==='Em execução')return 'Conclua a manutenção antes de excluí-la.';
   if(collection==='sectors'&&catalogUsage(data,'sectors',id))return 'Este setor possui máquinas ou operadores vinculados. Inative-o ou remova os vínculos antes de excluir.';
   if(collection==='products'&&catalogUsage(data,'products',id))return 'Este produto possui ordens vinculadas. Inative-o em vez de excluir.';
   if(collection==='operators'&&catalogUsage(data,'operators',id))return 'Este operador possui apontamentos vinculados. Inative-o em vez de excluir.';
@@ -154,8 +249,8 @@ export function deletionError(data:IndustrialData,collection:Collection,id:strin
 }
 
 /** Prazo vencido considera a data local; uma ordem concluída não gera alerta. */
-export function orderDeadline(order: Order, today = day(), tomorrow = day(1)): 'Atrasada'|'Vence hoje'|'Vence amanhã'|'No prazo'|'Concluída' {
-  if(order.status==='Concluída')return 'Concluída';
+export function orderDeadline(order: Order, today = day(), tomorrow = day(1)): 'Atrasada'|'Vence hoje'|'Vence amanhã'|'No prazo'|'Concluída'|'Cancelada' {
+  if(order.status==='Concluída'||order.status==='Cancelada')return order.status;
   if(order.due<today)return 'Atrasada';
   if(order.due===today)return 'Vence hoje';
   if(order.due===tomorrow)return 'Vence amanhã';

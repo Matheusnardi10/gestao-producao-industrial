@@ -124,3 +124,111 @@ test('renomear cadastro não muda IDs, referências ou cálculos',()=>{
  assert.equal(referenceName(d,'products',o.productId),'Produto revisado');
  assert.equal(progress(o,d.entries),prev);
 });
+
+import { machineAvailability, transitionOrder, transitionError, entryError, migrateProduction, appendEvent, validDate, isOpen, type Order, type Entry } from '../src/app/models.ts';
+const fixture=()=>{
+ const data=makeSeed(),machine=data.machines.find(m=>m.id==='M-006')!,product=data.products[0],operator=data.operators[0];
+ const order:Order={id:'OP-9999',productId:product.id,machineId:machine.id,target:100,due:day(1),status:'Planejada',priority:'Normal',history:[]};
+ data.orders.push(order);
+ const entry:Entry={id:'AP-9999',orderId:order.id,operatorId:operator.id,date:day(),shift:'1º turno',good:30,scrap:2,reason:'Teste'};
+ return {data,order,entry,machine};
+};
+test('máquina disponível, ocupada e indisponível são distinguidas',()=>{
+ const d=makeSeed();
+ assert.equal(machineAvailability(d,'M-006'),'Disponível');
+ assert.equal(machineAvailability(d,'M-001'),'Em uso');
+ assert.equal(machineAvailability(d,'M-001','OP-1001'),'Disponível');
+ assert.equal(machineAvailability(d,'M-003'),'Indisponível');
+ assert.equal(machineAvailability(d,'M-005'),'Indisponível');
+});
+test('nova ordem deve ser planejada e não pode trocar a situação pelo CRUD',()=>{
+ const {data,order}=fixture();
+ assert.match(validateRecord(data,'orders',{...order,id:'OP-9998',status:'Em produção'})??'',/planejada/);
+ assert.match(validateRecord(data,'orders',{...order,status:'Concluída'})??'',/ações do fluxo/);
+});
+test('fluxo iniciar, pausar com motivo, retomar e concluir com meta',()=>{
+ const {data,order,entry}=fixture();
+ let result=transitionOrder(data,order.id,'start');assert.equal(result.error,null);
+ assert.equal(result.data.orders.find(o=>o.id===order.id)?.status,'Em produção');
+ assert.equal(machineAvailability(result.data,order.machineId),'Em uso');
+ assert.equal(data.orders.find(o=>o.id===order.id)?.status,'Planejada');
+ assert.ok(transitionOrder(result.data,order.id,'pause',' ').error);
+ result=transitionOrder(result.data,order.id,'pause','Troca de ferramenta');assert.equal(result.error,null);
+ assert.equal(machineAvailability(result.data,order.machineId),'Disponível');
+ result=transitionOrder(result.data,order.id,'resume');assert.equal(result.error,null);
+ assert.ok(transitionOrder(result.data,order.id,'finish').error);
+ result.data.entries.push({...entry,good:100});
+ result=transitionOrder(result.data,order.id,'finish');assert.equal(result.error,null);
+ const o=result.data.orders.find(o=>o.id===order.id)!;
+ assert.equal(o.status,'Concluída');assert.equal(machineAvailability(result.data,o.machineId),'Disponível');
+ assert.deepEqual(o.history.map(h=>h.type),['Iniciada','Pausada','Retomada','Concluída']);
+ assert.equal(o.history[1].detail,'Motivo: Troca de ferramenta');
+ assert.equal(new Set(o.history.map(h=>h.id)).size,4);
+ assert.ok(transitionOrder(result.data,order.id,'resume').error);
+});
+test('ordem não inicia em máquina ocupada, parada ou em manutenção',()=>{
+ const {data,order}=fixture();
+ for(const machineId of ['M-001','M-003','M-005'])assert.ok(transitionError(data,{...order,machineId},'start'));
+ const m=data.machines.find(m=>m.id===order.machineId)!;
+ data.maintenance.push({...data.maintenance[0],id:'MT-999',machineId:m.id,status:'Em execução'});
+ assert.equal(machineAvailability(data,m.id),'Indisponível');
+ assert.ok(transitionError(data,order,'start'));
+});
+test('pausa libera máquina; outra ordem em produção impede retomada',()=>{
+ const {data,order}=fixture();let d=transitionOrder(data,order.id,'start').data;
+ d=transitionOrder(d,order.id,'pause','Setup').data;d.orders.push({...order,id:'OP-9998'});
+ d=transitionOrder(d,'OP-9998','start').data;
+ assert.ok(transitionOrder(d,order.id,'resume').error);
+});
+test('cancelamento exige motivo e preserva apontamentos sem liberar alterações',()=>{
+ const {data,order,entry}=fixture();const d=transitionOrder(data,order.id,'start').data;d.entries.push(entry);
+ assert.ok(transitionOrder(d,order.id,'cancel').error);
+ const res=transitionOrder(d,order.id,'cancel','Pedido cancelado');assert.equal(res.error,null);
+ const o=res.data.orders.find(o=>o.id===order.id)!;
+ assert.equal(o.status,'Cancelada');assert.equal(isOpen(o.status),false);assert.equal(orderDeadline(o),'Cancelada');
+ assert.ok(res.data.entries.some(e=>e.id===entry.id));assert.ok(entryError(res.data,entry,entry));assert.ok(deletionError(res.data,'entries',entry.id));assert.ok(deletionError(res.data,'orders',order.id));
+});
+test('apontamento só é aceito durante produção',()=>{
+ const {data,order,entry}=fixture();assert.ok(entryError(data,entry));
+ const d=transitionOrder(data,order.id,'start').data;assert.equal(entryError(d,entry),null);
+ assert.ok(entryError(transitionOrder(d,order.id,'pause','Pausa').data,entry));
+});
+test('apontamento não excede saldo, e alteração considera apenas diferença líquida',()=>{
+ const {data,order,entry}=fixture(),d=transitionOrder(data,order.id,'start').data;
+ d.entries.push(entry);
+ assert.ok(entryError(d,{...entry,id:'AP-9998',good:71}));
+ assert.equal(entryError(d,{...entry,id:'AP-9998',good:70}),null);
+ assert.equal(entryError(d,{...entry,good:100},entry),null);
+ assert.ok(entryError(d,{...entry,good:101},entry));
+ assert.ok(entryError(d,{...entry,orderId:'OP-1001'},entry));
+});
+test('datas inválidas, futuras, anteriores ao início e quantidades inválidas são rejeitadas',()=>{
+ const {data,order,entry}=fixture(),d=transitionOrder(data,order.id,'start').data;
+ assert.equal(validDate('2024-02-29'),true);assert.equal(validDate('2025-02-29'),false);
+ for(const e of [{...entry,date:'2025-02-31'},{...entry,date:day(1)},{...entry,date:day(-1)},{...entry,good:-1},{...entry,good:0,scrap:0},{...entry,good:1.5},{...entry,reason:''}])assert.ok(entryError(d,e));
+});
+test('equipamento não pode ficar indisponível nem entrar em manutenção com ordem ativa',()=>{
+ const {data,order,machine}=fixture(),d=transitionOrder(data,order.id,'start').data;
+ assert.ok(validateRecord(d,'machines',{...machine,status:'Parada'}));
+ assert.ok(validateRecord(d,'maintenance',{...data.maintenance[0],id:'MT-999',machineId:machine.id,status:'Em execução'}));
+ const paused=transitionOrder(d,order.id,'pause','Manutenção').data;
+ assert.equal(validateRecord(paused,'machines',{...machine,status:'Parada'}),null);
+ assert.equal(validateRecord(paused,'maintenance',{...data.maintenance[0],id:'MT-999',machineId:machine.id,status:'Em execução'}),null);
+});
+test('ordem em produção não troca produto/máquina e meta não fica abaixo do realizado',()=>{
+ const {data,order,entry}=fixture(),d=transitionOrder(data,order.id,'start').data;
+ d.entries.push(entry);const o=d.orders.find(x=>x.id===order.id)!;
+ assert.ok(validateRecord(d,'orders',{...o,productId:d.products[1].id}));
+ assert.ok(validateRecord(d,'orders',{...o,machineId:'M-001'}));
+ assert.ok(validateRecord(d,'orders',{...o,target:29}));
+ assert.equal(validateRecord(d,'orders',{...o,target:120}),null);
+});
+test('migração de ordens não inventa horários anteriores e é idempotente',()=>{
+ const d=makeSeed(),ts='2026-12-29T14:00:00.000Z';
+ const old={...d,orders:d.orders.map(({history,...o})=>o)};
+ const actual=migrateProduction(old,ts);
+ assert.equal(actual.orders.length,d.orders.length);
+ for(const o of actual.orders){assert.equal(o.history.length,1);assert.equal(o.history[0].type,'Importada');assert.equal(o.history[0].timestamp,ts);}
+ assert.deepEqual(migrateProduction(actual,'2027-01-01T00:00:00.000Z'),actual);
+ assert.equal(appendEvent(actual.orders[0],'Ordem editada','Meta revisada',ts).history.length,2);
+});

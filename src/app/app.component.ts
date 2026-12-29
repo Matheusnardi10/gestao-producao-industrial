@@ -17,7 +17,7 @@ import { DataService } from './data.service';
       <div class="nav-caption catalog-caption">CADASTROS</div>
       @for(link of catalogs;track link.path){<a [routerLink]="link.path" routerLinkActive="active" [routerLinkActiveOptions]="{paths:'subset',queryParams:'ignored',matrixParams:'ignored',fragment:'ignored'}" ariaCurrentWhenActive="page" (click)="open.set(false)"><lucide-icon [name]="link.icon" [size]="19"/><span>{{link.label}}</span></a>}
     </nav>
-    <div class="sidebar-bottom"><div class="demo-tag"><span class="dot"></span> Ambiente demonstrativo</div><button class="reset" (click)="reset()"><lucide-icon name="rotate-ccw" [size]="16"/> Restaurar dados de exemplo</button><small>Versão 0.3.0</small></div>
+    <div class="sidebar-bottom"><div class="demo-tag"><span class="dot"></span> Ambiente demonstrativo</div><button class="reset" (click)="reset()"><lucide-icon name="rotate-ccw" [size]="16"/> Restaurar dados de exemplo</button><small>Versão 0.4.0</small></div>
   </aside>
   <div class="workspace">
     <header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-toggle" aria-label="Abrir menu" [attr.aria-expanded]="open()" (click)="open.set(!open())"><lucide-icon name="menu"/></button><span class="breadcrumb">Produção industrial <lucide-icon name="chevron-right" [size]="15"/> <strong>{{area()}}</strong></span></div><div class="topbar-right"><span class="local-status"><span class="dot"></span> Dados locais</span></div></header>
