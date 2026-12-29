@@ -1,9 +1,9 @@
 # Sistema de Gestão de Produção Industrial
 
-> **Status: em desenvolvimento ativo** — versão 0.6.0 (etapa 06).
+> **Status: em desenvolvimento ativo** — versão 0.7.0 (etapa 07).
 > Projeto de portfólio em evolução. Ainda não indicado para uso em operação industrial real.
 
-Frontend demonstrativo para acompanhamento de operações industriais. O projeto não possui nome comercial, servidor de API, banco de dados ou autenticação nesta etapa.
+Sistema demonstrativo de acompanhamento de operações industriais, sem marca comercial. A etapa 07 acrescenta uma API REST independente em Java 21 e Spring Boot 3.5. O frontend Angular continua utilizando os dados locais; a sincronização, PostgreSQL e autenticação serão implementados nas próximas etapas.
 
 ## Roadmap
 
@@ -13,7 +13,7 @@ Frontend demonstrativo para acompanhamento de operações industriais. O projeto
 - [x] Etapa 04 — Regras de negócio e controle de produção
 - [x] Etapa 05 — Controle de paradas e qualidade
 - [x] Etapa 06 — Indicadores industriais e OEE
-- [ ] Etapa 07 — Backend Java / Spring Boot
+- [x] Etapa 07 — Backend Java / Spring Boot
 - [ ] Etapa 08 — PostgreSQL e integração frontend/backend
 - [ ] Etapa 09 — Autenticação, permissões e segurança
 - [ ] Etapa 10 — Testes finais, Docker, CI/CD e documentação
@@ -26,6 +26,45 @@ Frontend demonstrativo para acompanhamento de operações industriais. O projeto
 - **Apontamentos:** ordem, data, turno, operador, peças aprovadas, rejeitadas, classificação e motivo do refugo.
 - **Manutenção:** intervenções preventivas/corretivas, data, responsável, descrição e status.
 - **Persistência local:** alterações no localStorage; botão para restaurar dados de exemplo. A exclusão de máquinas e ordens vinculadas é bloqueada para preservar as referências.
+
+## Novidades da etapa 7 — API REST Java
+
+- API Spring Boot em `backend/`, executada separadamente do Angular. Java 21, Maven, Spring Web, Bean Validation e JUnit/MockMvc.
+- Arquitetura em camadas: `controller` (HTTP), `dto` (contratos de entrada), `service` (regras de negócio), `domain` (registros imutáveis) e `repository` (interfaces tipadas e implementação em memória).
+- Endpoints de setores, produtos, operadores, máquinas, ordens, apontamentos, manutenções, paradas, apurações e indicadores industriais.
+- Validação de cadastros, vínculos, status e quantidade; transições de ordens controladas, reserva exclusiva de máquina, pausa automática ligada a parada, histórico, bloqueio de exclusão de registros vinculados e OEE derivado das apurações.
+- Erros HTTP padronizados: 400 (entrada inválida), 404 (registro inexistente), 409 (conflito de negócio); 201 para criação, 204 para exclusão.
+- Dados demonstrativos próprios da API, sem persistência após reiniciar. As operações de escrita cruzadas são serializadas na mesma instância Java; transações reais, consistência em múltiplas instâncias e banco serão trabalhados na etapa 08.
+
+### Pré-requisitos do backend
+
+- **JDK 21** (não apenas JRE) e **Maven 3.9+** no PATH. Confira `java -version`, `javac -version` e `mvn -version`. Se `mvn` estiver usando outro Java, configure JAVA_HOME para seu JDK 21.
+- Pela primeira vez, o Maven precisa de conexão para baixar as dependências. O frontend não depende do Maven.
+
+Em um segundo terminal PowerShell do VS Code, a partir da pasta principal:
+
+```powershell
+cd backend
+mvn clean test
+mvn spring-boot:run
+```
+
+A API escuta apenas no loopback em `http://127.0.0.1:8080/api`. Em outro terminal, valide:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8080/api/saude
+Invoke-RestMethod http://127.0.0.1:8080/api/maquinas
+Invoke-RestMethod http://127.0.0.1:8080/api/ordens
+```
+
+Para empacotar e executar o JAR (alternativa ao spring-boot:run):
+
+```powershell
+mvn clean package
+java -jar target/gestao-producao-industrial-api-0.7.0.jar
+```
+
+Em outro terminal na raiz do projeto, `npm ci` (apenas após atualizar/baixar dependências) e `npm start` iniciam o frontend na porta 4200. As duas aplicações **ainda não compartilham dados**. Não exponha a API a outras redes: não há autenticação. Consulte [backend/README.md](backend/README.md) para os contratos e exemplos de testes.
 
 ## Novidades da etapa 6
 
@@ -235,10 +274,16 @@ src/
   styles.css                 Layout responsivo
   index.html
 tests/
-  models.test.ts             Testes da regra de negócio
+  models.test.ts             Testes da regra de negócio do Angular
+backend/
+  pom.xml                    Configuração Maven / Spring Boot
+  src/main/java/             Domain, DTOs, Repository, Service, Controller
+  src/main/resources/        Configuração da API
+  src/test/                  Testes de serviço e HTTP
+  README.md                  Contratos REST, enums e exemplos PowerShell
 ```
 
-Angular 20, TypeScript, roteamento Angular Router, signals e formulários Angular; gráficos desenhados com CSS. Não são utilizadas APIs externas.
+Angular 20, TypeScript, roteamento Angular Router, signals e formulários Angular; gráficos desenhados com CSS. Não são utilizadas APIs externas. O módulo Angular ainda não consome a nova API Java.
 
 ## Regras dos indicadores
 
@@ -254,7 +299,7 @@ Angular 20, TypeScript, roteamento Angular Router, signals e formulários Angula
 - Dados são fictícios e ficam restritos ao navegador/dispositivo; não há sincronização entre usuários nem controle de concorrência em várias abas.
 - Status físico das máquinas e manutenção são atualizados manualmente, com validações; ordens usam o fluxo de status implementado na etapa 4.
 - A interface não é um sistema de produção industrial pronto para uso empresarial.
-- Próximas etapas: backend Java/Spring Boot, PostgreSQL e integração, autenticação e permissões, relatórios e testes de integração.
+- Próximas etapas: PostgreSQL e integração Angular/API, autenticação e permissões, relatórios e testes finais.
 
 ## Publicar no GitHub
 
@@ -274,13 +319,24 @@ Para atualizar um repositório já criado, mantenha a pasta oculta `.git` do seu
 ```powershell
 git status
 git add .
-git commit -m "feat: indicadores industriais e OEE"
+git commit -m "feat: API REST Java e Spring Boot"
 git push
 ```
 
 O .gitignore exclui dependências instaladas, cache e build. Mantenha package-lock.json no repositório para reproduzir a instalação.
 
-## Validação da versão 0.6.0
+## Validação da versão 0.7.0
+
+A suíte Angular preserva os 50 testes da etapa 06. Consulte a documentação do backend para os testes Java e HTTP.
+
+### Backend
+
+- Java 21 e Maven 3.9.12: `mvn clean package` finalizou com sucesso.
+- 11 testes JUnit aprovados (8 de serviço e 3 de integração HTTP com MockMvc), sem falhas ou erros.
+- JAR executável iniciado e verificado por HTTP real: saúde, exemplos, snapshot, abertura de parada, resposta 409 ao tentar retomar, encerramento, retomada e relatório sem apuração.
+- Testes automatizados não exigem PostgreSQL nem autenticação.
+
+### Frontend
 
 - Compilação de produção validada com Node.js 24.
 - Testes de regras de negócio: 50 aprovados.
