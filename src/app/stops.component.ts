@@ -17,7 +17,7 @@ import { ICONS } from './icons';
 <label>Tipo *<select name="kind" [(ngModel)]="draft.kind" required><option>Não planejada</option><option>Planejada</option></select></label>
 <label>Motivo *<select name="reason" [(ngModel)]="draft.reason" required>@for(r of reasons;track r){<option>{{r}}</option>}</select></label>
 <label class="span-two">Descrição *<textarea name="description" [(ngModel)]="draft.description" rows="2" required placeholder="Descreva a ocorrência"></textarea></label>
-</div><p class="form-context"><lucide-icon name="circle-alert" [size]="17"/> Uma ordem ativa será pausada. Após encerrar a parada, retome a ordem manualmente.</p><div class="dialog-footer"><button type="button" class="secondary" (click)="showForm.set(false);error.set('')">Cancelar</button><button class="primary" type="submit" [disabled]="f.invalid">Iniciar parada</button></div></form></article>}
+</div><p class="form-context"><lucide-icon name="circle-alert" [size]="17"/> Uma ordem ativa será pausada. Após encerrar a parada, retome a ordem manualmente.</p><div class="dialog-footer"><button type="button" class="secondary" (click)="showForm.set(false);error.set('')">Cancelar</button><button class="primary" type="submit" [disabled]="store.busy()||f.invalid">Iniciar parada</button></div></form></article>}
 <div class="kpi-grid">
 <article class="kpi"><div class="kpi-top"><span>Paradas abertas</span><span class="tile red"><lucide-icon name="pause" [size]="19"/></span></div><strong>{{openCount()}}</strong><small>Nas máquinas filtradas</small></article>
 <article class="kpi"><div class="kpi-top"><span>Encerradas</span><span class="tile green"><lucide-icon name="check-circle-2" [size]="19"/></span></div><strong>{{closedCount()}}</strong><small>Registros encerrados</small></article>
@@ -31,7 +31,7 @@ import { ICONS } from './icons';
 <p class="info-note"><lucide-icon name="circle-alert" [size]="17"/> Tempos registrados manualmente, não por sensores. O encerramento não altera o estado físico da máquina. As durações são somadas por equipamento; não representam tempo total da fábrica.</p>
 `})
 export class StopsComponent {
- private store=inject(DataService);private route=inject(ActivatedRoute);private destroy=inject(DestroyRef);
+ readonly store=inject(DataService);private route=inject(ActivatedRoute);private destroy=inject(DestroyRef);
  data=this.store.data; reasons=STOP_REASONS;now=signal(Date.now());machine=signal(this.route.snapshot.queryParamMap.get('maquina')??'');status=signal('');reason=signal('');
  showForm=signal(false);notice=signal('');error=signal('');
  draft:NewDowntime={machineId:this.machine(),reason:'Falha mecânica',kind:'Não planejada',description:''};
@@ -43,6 +43,6 @@ export class StopsComponent {
  totalOpen=computed(()=>this.matching().filter(d=>!d.endedAt).reduce((s,d)=>s+downtimeSeconds(d,this.now()),0));
  duration=durationLabel;elapsed(d:Downtime){return durationLabel(downtimeSeconds(d,this.now()));}
  machineName(id:string){return this.data().machines.find(m=>m.id===id)?.name??id;}
- start(){this.notice.set('');const e=this.store.startStop(this.draft);this.error.set(e??'');if(!e){this.notice.set('Parada registrada. Se houver ordem ativa, ela foi pausada.');this.showForm.set(false);this.draft={...this.draft,description:''};this.now.set(Date.now());}}
- end(id:string){if(!confirm('Encerrar esta parada? A ordem permanecerá pausada até retomada manual.'))return;this.notice.set('');const e=this.store.endStop(id);this.error.set(e??'');if(!e)this.notice.set('Parada encerrada. Verifique a máquina antes de retomar a ordem.');}
+ async start(){if(this.store.busy())return;this.notice.set('');const e=await this.store.startStop(this.draft);this.error.set(e??'');if(!e){this.notice.set('Parada registrada. Se houver ordem ativa, ela foi pausada.');this.showForm.set(false);this.draft={...this.draft,description:''};this.now.set(Date.now());}}
+ async end(id:string){if(this.store.busy())return;if(!confirm('Encerrar esta parada? A ordem permanecerá pausada até retomada manual.'))return;this.notice.set('');const e=await this.store.endStop(id);this.error.set(e??'');if(!e)this.notice.set('Parada encerrada. Verifique a máquina antes de retomar a ordem.');}
 }

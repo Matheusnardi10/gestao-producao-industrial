@@ -12,8 +12,7 @@ import java.time.*;
 public class DemoData {
     @Bean
     @ConditionalOnProperty(name="app.seed",havingValue="true",matchIfMissing=true)
-    ApplicationRunner demo(IndustrialService s,Clock clock){return args->{
-        if(!s.sectors().isEmpty())return;
+    ApplicationRunner demo(IndustrialService industrial,Clock clock){return args->industrial.seedIfEmpty(s->{
         Sector machining=s.saveSector(null,new SectorInput("Usinagem","Setor de demonstração",CatalogStatus.ACTIVE));
         Sector stamping=s.saveSector(null,new SectorInput("Estamparia","Setor de demonstração",CatalogStatus.ACTIVE));
         Product part=s.saveProduct(null,new ProductInput("P-001","Eixo de transmissão","Peça fictícia",CatalogStatus.ACTIVE));
@@ -31,5 +30,5 @@ public class DemoData {
         s.saveEntry(null,new EntryInput(order.id(),shiftDate,shift,op.id(),100,5,ScrapCategory.DIMENSIONAL,"Exemplo de desvio"));
         s.saveOrder(null,new OrderInput(bracket.id(),press.id(),600,today.plusDays(3),Priority.NORMAL));
         s.saveMaintenance(null,new MaintenanceInput(repair.id(),MaintenanceType.CORRECTIVE,today,"Equipe mecânica","Inspeção demonstrativa",MaintenanceStatus.IN_PROGRESS));
-    };}
+    });}
 }

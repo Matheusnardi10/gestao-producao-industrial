@@ -1,4 +1,5 @@
 import { bootstrapApplication } from '@angular/platform-browser';
+import { provideHttpClient } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { provideZonelessChangeDetection, importProvidersFrom, LOCALE_ID } from '@angular/core';
 import { ICON_PROVIDERS } from './app/icons';
@@ -12,7 +13,7 @@ import { StopsComponent } from './app/stops.component';
 import { QualityComponent } from './app/quality.component';
 import { IndicatorsComponent } from './app/indicators.component';
 registerLocaleData(localePt);
-bootstrapApplication(AppComponent,{providers:[{provide:LOCALE_ID,useValue:'pt-BR'},importProvidersFrom(ICON_PROVIDERS),provideZonelessChangeDetection(),provideRouter([
+bootstrapApplication(AppComponent,{providers:[provideHttpClient(),{provide:LOCALE_ID,useValue:'pt-BR'},importProvidersFrom(ICON_PROVIDERS),provideZonelessChangeDetection(),provideRouter([
   {path:'',component:DashboardComponent,title:'Visão geral | Gestão de Produção'},
   {path:'maquinas/:id',component:DetailComponent,data:{kind:'machine'},title:'Detalhes da máquina | Gestão de Produção'},
   {path:'ordens/:id',component:DetailComponent,data:{kind:'order'},title:'Detalhes da ordem | Gestão de Produção'},

@@ -20,7 +20,7 @@ export type StopKind = 'Planejada'|'Não planejada';
 export interface Downtime {id:string;machineId:string;orderId:string|null;reason:StopReason;kind:StopKind;description:string;startedAt:string;endedAt:string|null}
 export const SHIFTS=['1º turno','2º turno','3º turno'] as const;
 export type Shift=typeof SHIFTS[number];
-export interface ProductionPeriod {id:string;machineId:string;date:string;shift:Shift;startAt:string;endAt:string;idealRate:number;confirmedAt:string}
+export interface ProductionPeriod {id:string;apiId?:string;machineId:string;date:string;shift:Shift;startAt:string;endAt:string;idealRate:number;confirmedAt:string}
 export interface IndustrialData { periods: ProductionPeriod[]; downtimes: Downtime[]; machines: Machine[]; orders: Order[]; entries: Entry[]; maintenance: Maintenance[]; sectors:Sector[]; products:Product[]; operators:Operator[] }
 export type Collection = Exclude<keyof IndustrialData,'downtimes'|'periods'>;
 export type CatalogCollection = 'sectors'|'products'|'operators';

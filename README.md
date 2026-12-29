@@ -1,9 +1,9 @@
 # Sistema de Gestão de Produção Industrial
 
-> **Status: em desenvolvimento ativo** — versão 0.7.0 (etapa 07).
+> **Status: em desenvolvimento ativo** — versão 0.8.0 (etapa 08, passo 8.6).
 > Projeto de portfólio em evolução. Ainda não indicado para uso em operação industrial real.
 
-Sistema demonstrativo de acompanhamento de operações industriais, sem marca comercial. A etapa 07 acrescenta uma API REST independente em Java 21 e Spring Boot 3.5. O frontend Angular continua utilizando os dados locais; a sincronização, PostgreSQL e autenticação serão implementados nas próximas etapas.
+Sistema demonstrativo de acompanhamento de operações industriais, sem marca comercial. A API REST independente utiliza Java 21 e Spring Boot 3.5. O perfil postgres utiliza PostgreSQL, Flyway e JPA para persistir as operações da API. O frontend Angular consome a API no modo PostgreSQL e oferece uma demonstração local explicitamente separada.
 
 ## Roadmap
 
@@ -14,7 +14,7 @@ Sistema demonstrativo de acompanhamento de operações industriais, sem marca co
 - [x] Etapa 05 — Controle de paradas e qualidade
 - [x] Etapa 06 — Indicadores industriais e OEE
 - [x] Etapa 07 — Backend Java / Spring Boot
-- [ ] Etapa 08 — PostgreSQL e integração frontend/backend
+- [x] Etapa 08 — PostgreSQL e integração frontend/backend
 - [ ] Etapa 09 — Autenticação, permissões e segurança
 - [ ] Etapa 10 — Testes finais, Docker, CI/CD e documentação
 
@@ -25,9 +25,116 @@ Sistema demonstrativo de acompanhamento de operações industriais, sem marca co
 - **Ordens de produção:** produto, máquina, quantidade planejada, prazo, prioridade e status; progresso calculado a partir de peças aprovadas.
 - **Apontamentos:** ordem, data, turno, operador, peças aprovadas, rejeitadas, classificação e motivo do refugo.
 - **Manutenção:** intervenções preventivas/corretivas, data, responsável, descrição e status.
-- **Persistência local:** alterações no localStorage; botão para restaurar dados de exemplo. A exclusão de máquinas e ordens vinculadas é bloqueada para preservar as referências.
+- **Persistência real:** no modo PostgreSQL, alterações são enviadas à API REST; a demonstração local usa localStorage e possui botão para restaurar exemplos. A exclusão de máquinas e ordens vinculadas é bloqueada para preservar as referências.
 
-## Novidades da etapa 7 — API REST Java
+## Etapa 08 — Passo 8.6: integração Angular, Java e PostgreSQL
+
+- [x] 8.1 — Instalação e verificação do PostgreSQL
+- [x] 8.2 — Banco e usuário da aplicação
+- [x] 8.3 — Conexão JDBC com HikariCP
+- [x] 8.4 — Migração Flyway e entidades JPA/Hibernate
+- [x] 8.5 — Persistência das operações e transações
+- [x] 8.6 — Integração Angular/API
+
+O perfil opcional `postgres` cria o esquema por Flyway e valida os mapeamentos com Hibernate (`ddl-auto=validate`). O perfil padrão continua disponível sem banco. **As operações industriais usam os repositórios JPA quando o perfil postgres está ativo.** Um bloqueio consultivo PostgreSQL limitado à transação serializa as operações industriais (inclusive snapshot) para manter regras cruzadas e histórico consistentes; cada operação é confirmada ou revertida como unidade. O perfil de memória continua independente. Não há importação do localStorage nem autenticação.
+
+### Esquema criado
+
+| Tabela | Vínculos principais |
+|---|---|
+| setores | Cadastro de setores |
+| produtos | Cadastro com código único |
+| operadores | Setor opcional |
+| maquinas | Setor obrigatório |
+| ordens_producao | Produto e máquina |
+| ordem_eventos | Histórico ordenado da ordem |
+| apontamentos | Ordem e operador |
+| manutencoes | Máquina |
+| paradas | Máquina e ordem opcional |
+| apuracoes | Máquina, data e turno |
+
+A migração `backend/src/main/resources/db/migration/V1__criar_estrutura_industrial.sql` cria chaves, restrições e índices. O Flyway controla as versões na tabela adicional `flyway_schema_history`; futuras mudanças devem usar novas migrações, sem editar uma migração já aplicada. Não há limpeza automática, recriação de tabelas existentes ou baseline automático. O banco deve ser dedicado a esta aplicação. As entidades ficam em `backend/src/main/java/br/com/gestaoproducao/persistence/entity/`. Os enums são armazenados como texto, datas como DATE e instantes como TIMESTAMP WITH TIME ZONE.
+
+As restrições incluem quantidades válidas, referências existentes, unicidade de códigos/matrículas, uma ordem em produção por máquina, uma parada aberta, uma manutenção em execução por máquina e uma apuração por turno/data/máquina. A ordem de uma parada, quando informada, deve pertencer à mesma máquina. Regras cruzadas e temporais (ex.: sobreposição de períodos, meta acumulada, disponibilidade e transições) ainda são responsabilidade do serviço; a integração transacional agora protege essas regras nos serviços. Não se deve modificar tabelas diretamente por SQL fora do fluxo da API.
+
+### Banco e usuário
+
+Crie o usuário `gestao_industrial_app` e o banco `gestao_producao_industrial` com esse usuário como proprietário. Use uma senha forte e própria. Se já tiver criado ambos, **não repita** a criação. O padrão de URL é `jdbc:postgresql://localhost:5432/gestao_producao_industrial`.
+
+### Aplicar a migração e testar no Windows
+
+Pare o backend anterior com Ctrl+C e, na raiz do projeto, abra PowerShell:
+
+```powershell
+cd backend
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/gestao_producao_industrial'
+$env:DB_USER = 'gestao_industrial_app'
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Senha do banco' -AsSecureString)).Password
+$env:RUN_POSTGRES_TESTS = 'true'
+mvn clean test
+```
+
+A senha fica apenas no ambiente do processo/terminal e não é escrita nos arquivos nem no histórico do comando. Sem `RUN_POSTGRES_TESTS=true`, os nove testes que exigem conexão real são ignorados. Com a variável ativa, o Flyway cria o esquema na primeira execução; os testes de escrita usam transações revertidas, sem manter registros de teste. Os demais testes usam o perfil de memória.
+
+Após os testes, no mesmo terminal:
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE = 'postgres'
+mvn spring-boot:run
+```
+
+Abra `http://localhost:8080/api/banco`. Deve retornar `status: UP`, nome do banco, usuário, versão do PostgreSQL e `storage: postgres`. O campo storage descreve os registros industriais, e não o estado da conexão. A consulta usa `current_database()`, `current_user` e `current_setting('server_version')` do próprio PostgreSQL. O perfil falha na inicialização caso a conexão não possa ser estabelecida; a API não simula um resultado positivo.
+
+Abra também `http://localhost:8080/api/banco/esquema`. Esperado: `status: UP`, `migration: "1"`, `tableCount: 10`, `missing: []` e `storage: postgres`. No psql conectado ao banco da aplicação, `\dt` mostra as dez tabelas e o histórico Flyway. A seguinte consulta confirma a versão aplicada:
+
+```sql
+SELECT version, description, success FROM flyway_schema_history;
+```
+
+### Teste de persistência (API direta, opcional)
+
+O banco real começa sem dados de exemplo (`app.seed=false`). Para carregar exemplos deliberadamente em um banco totalmente vazio, defina `$env:APP_SEED = "true"` antes de iniciar. A criação inicial é atômica e não se repete em banco com registros. O Flyway V1 não foi alterado.
+
+Em outro terminal PowerShell, com o backend no perfil postgres:
+
+```powershell
+$api = "http://localhost:8080/api"
+$nome = "Teste persistencia " + [guid]::NewGuid().ToString("N")
+$setor = Invoke-RestMethod "$api/setores" -Method Post -ContentType "application/json" -Body (@{name=$nome; description="Teste de reinicio"; status="ACTIVE"} | ConvertTo-Json)
+$setor.id
+```
+
+Pare o backend com Ctrl+C e execute novamente `mvn spring-boot:run` no mesmo terminal, mantendo o perfil e as credenciais. No terminal que criou o setor:
+
+```powershell
+Invoke-RestMethod "$api/setores/$($setor.id)"
+```
+
+O mesmo ID e nome devem retornar. Para excluir somente esse registro de teste, ainda sem vínculos:
+
+```powershell
+Invoke-RestMethod "$api/setores/$($setor.id)" -Method Delete
+```
+
+O Angular acessa a API neste passo. Nenhum dado do navegador ou do antigo armazenamento em memória é importado automaticamente. A granularidade do bloqueio sacrifica paralelismo em favor de consistência nesta fase; paginar, otimizar consultas, revisar segurança e escalar concorrência são tarefas futuras.
+
+Após finalizar (Ctrl+C), apague as variáveis da sessão ou feche o terminal:
+
+```powershell
+Remove-Item Env:DB_PASSWORD, Env:RUN_POSTGRES_TESTS, Env:SPRING_PROFILES_ACTIVE, Env:APP_SEED -ErrorAction SilentlyContinue
+```
+
+A API continua restrita a 127.0.0.1 e sem autenticação. Não utilize o usuário administrador postgres na aplicação. O backend está em 0.8.0-SNAPSHOT, e o Angular em 0.8.0.
+
+**Validação histórica do passo 8.3:** 12 testes Java aprovados com PostgreSQL 18.6 isolado (11 anteriores e 1 de conexão real). O JAR foi compilado, iniciado e testado via HTTP na rota /api/banco, além de /api/saude e /api/maquinas. Não foi executado contra o banco do usuário. O frontend não foi modificado neste passo.
+
+**Validação histórica do passo 8.4:** `mvn clean package` com JDK 21 e PostgreSQL 18.6 isolado: 17 testes aprovados, sem erros ou falhas (11 anteriores e 6 com banco real). Foram verificadas criação da migração, leitura/escrita das entidades com reversão das transações de teste, integridade referencial, duplicidade e quantidade positiva. O JAR foi iniciado novamente e o Flyway não reaplicou a migração; as rotas /api/banco/esquema, /api/banco, /api/saude e /api/maquinas responderam. A versão do Flyway gerenciada pelo Spring Boot emite um aviso de que sua matriz testada termina no PostgreSQL 17; a migração e a suíte passaram no PostgreSQL 18.6 deste ambiente. A compatibilidade oficial deverá ser revisada antes de produção. Também foram executados os 50 testes Angular com sucesso e a compilação de produção. Nenhuma destas verificações usou o banco do usuário.
+
+**Validação do passo 8.5:** 20 testes Java passaram (11 em memória e 9 com PostgreSQL 18.6 real isolado), sem falhas, erros ou testes ignorados. Foram verificadas operações com JPA nos nove recursos industriais, preservação da identidade dos eventos da ordem, exclusões, reversão transacional e respostas de estado. O JAR executável foi iniciado, um setor foi criado por HTTP, o JAR foi encerrado e reiniciado, e o mesmo registro foi recuperado pelo ID. O carregamento opt-in de exemplos também foi reiniciado sem duplicações. Os 50 testes Angular passaram e a compilação de produção foi concluída; não houve alteração no frontend. O aviso de compatibilidade oficial do Flyway com PostgreSQL 18.6 permanece; não impediu os testes. O banco usado nas verificações era isolado, não o banco local do usuário.
+
+**Validação do passo 8.6:** 55 testes Angular aprovados (50 de regras existentes e 5 de contrato REST); compilação de produção bem-sucedida. Em Chromium com a API Java executável, proxy Angular e PostgreSQL 18.6 isolado, foram verificados cadastro/edição/exclusão de setor, recarga da página, cadastro de máquina, criação e início de ordem, registro de peças e refugo, abertura/encerramento de parada, retomada e conclusão, criação/remoção de apuração com UUID, troca explícita de modo, indisponibilidade simulada da API e recuperação, além de layout em 390 px sem rolagem horizontal. Nenhum dado local foi alterado pelas operações remotas. O backend desta etapa manteve o código aprovado nos 20 testes do passo 8.5. A validação de navegador não faz parte do comando npm test; o roteiro manual acima reproduz os fluxos principais.
+
+## Novidades da etapa 7 — API REST Java (histórico)
 
 - API Spring Boot em `backend/`, executada separadamente do Angular. Java 21, Maven, Spring Web, Bean Validation e JUnit/MockMvc.
 - Arquitetura em camadas: `controller` (HTTP), `dto` (contratos de entrada), `service` (regras de negócio), `domain` (registros imutáveis) e `repository` (interfaces tipadas e implementação em memória).
@@ -61,10 +168,10 @@ Para empacotar e executar o JAR (alternativa ao spring-boot:run):
 
 ```powershell
 mvn clean package
-java -jar target/gestao-producao-industrial-api-0.7.0.jar
+java -jar target/gestao-producao-industrial-api-0.8.0-SNAPSHOT.jar
 ```
 
-Em outro terminal na raiz do projeto, `npm ci` (apenas após atualizar/baixar dependências) e `npm start` iniciam o frontend na porta 4200. As duas aplicações **ainda não compartilham dados**. Não exponha a API a outras redes: não há autenticação. Consulte [backend/README.md](backend/README.md) para os contratos e exemplos de testes.
+Em outro terminal na raiz do projeto, `npm ci` (apenas após atualizar/baixar dependências) e `npm start` iniciam o frontend na porta 4200. Use o perfil postgres conforme as instruções abaixo para integrar as duas aplicações. Não exponha a API a outras redes: não há autenticação. Consulte [backend/README.md](backend/README.md) para os contratos e exemplos de testes.
 
 ## Novidades da etapa 6
 
@@ -220,31 +327,45 @@ As datas e alertas usam o dia local do dispositivo. Uma ordem concluída não fi
 - npm (incluído com Node.js).
 - Visual Studio Code.
 
-Não é necessário instalar Angular CLI globalmente, Java, PostgreSQL ou configurar arquivo .env.
+Não é necessário instalar Angular CLI globalmente. Java 21, Maven e PostgreSQL são necessários para o modo integrado; a demonstração local funciona sem backend. Não há arquivo .env obrigatório.
 
 ## Executar no Windows
 
-1. Extraia o ZIP.
-2. Abra a pasta `gestao-producao-industrial` no VS Code (a pasta que contém o package.json).
-3. Abra um terminal PowerShell no VS Code e execute:
+Extraia o ZIP, preserve a pasta .git se estiver atualizando um projeto Git e abra `gestao-producao-industrial` no VS Code.
+
+**Terminal 1 — backend:**
+
+```powershell
+cd backend
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/gestao_producao_industrial'
+$env:DB_USER = 'gestao_industrial_app'
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Senha do banco' -AsSecureString)).Password
+$env:SPRING_PROFILES_ACTIVE = 'postgres'
+mvn spring-boot:run
+```
+
+**Terminal 2 — frontend (raiz do projeto):**
 
 ```powershell
 npm ci
 npm start
 ```
 
-4. Acesse <http://localhost:4200> no navegador.
-5. Para encerrar, pressione Ctrl+C no terminal.
+Use npm ci na primeira execução ou após mudanças nas dependências. Abra <http://localhost:4200>. O cabeçalho deve indicar **PostgreSQL conectado**. O proxy de desenvolvimento (`proxy.conf.json`) encaminha `/api/**` para a API local na porta 8080; nenhuma credencial do PostgreSQL é enviada pelo frontend. Para uma implantação futura, será necessário configurar o mesmo roteamento em um servidor reverso/proxy de produção e implementar autenticação e permissões.
 
-Se a política do PowerShell impedir a execução de npm.ps1, use `npm.cmd ci` e `npm.cmd start`, sem alterar a política do computador.
+### Teste integrado
 
-### Testar em outro dispositivo da mesma rede (opcional)
+1. Abra Setores e confirme que os mesmos registros aparecem em `http://localhost:8080/api/setores`.
+2. Crie um setor novo pela interface e compare o ID na API; edite a descrição, atualize o navegador e confirme a persistência.
+3. Cadastre produto, operador e máquina, crie uma ordem, inicie a produção, aponte peças e registre/encerre uma parada. Retome a ordem quando permitido. Consulte o histórico.
+4. Cadastre uma apuração de turno encerrado e remova-a; os registros de origem devem permanecer.
+5. Encerre o backend e clique em Atualizar dados da API. A interface deve mostrar um erro de conexão, sem salvar automaticamente em localStorage. Reinicie o backend e clique em Tentar novamente.
 
-```powershell
-npm start -- --host 0.0.0.0
-```
+O modo padrão exige `storage: postgres` em /api/saude. O menu lateral permite alternar explicitamente para **Usar demonstração local**, preservando os dados locais anteriores. Voltar para PostgreSQL não importa dados fictícios. Os IDs e o histórico da API são gerados pelo servidor; os códigos de enum REST são traduzidos para português pelo adaptador. A interface usa snapshot e atualiza os dados depois de cada escrita confirmada. O botão de atualização permite buscar alterações externas; não há sincronização em tempo real.
 
-Use o endereço IPv4 do computador e a porta 4200. Permita o acesso no firewall apenas em redes confiáveis; o servidor é exclusivamente de desenvolvimento.
+**Limitações do passo:** o snapshot contém todos os registros, sem paginação no servidor. Gráficos e indicadores continuam calculados no Angular a partir do snapshot, usando a mesma regra de turnos do backend (configure o computador/navegador no fuso America/Sao_Paulo). A API não possui autenticação; não exponha o servidor Angular ou o backend à rede, nem à internet. 
+
+Se a política do PowerShell impedir npm.ps1, use npm.cmd ci e npm.cmd start. Para encerrar, pressione Ctrl+C em ambos os terminais. A senha nunca deve ser versionada.
 
 ## Testes e compilação
 
@@ -267,7 +388,9 @@ src/
     stops.component.ts       Controle de paradas
     quality.component.ts     Análise de refugos e Pareto
     indicators.component.ts  Apuração de turnos e indicadores OEE
-    data.service.ts          Estado e armazenamento local
+    data.service.ts          Estado, modo local e operações assíncronas
+    api.service.ts           Cliente HTTP e verificação de conexão
+    api-contract.ts          Tradução de contratos e enums REST
     models.ts                Tipos, migração, referências e cálculos
     icons.ts                 Ícones Lucide
   main.ts                    Inicialização, rotas e locale pt-BR
@@ -275,15 +398,16 @@ src/
   index.html
 tests/
   models.test.ts             Testes da regra de negócio do Angular
+  api-contract.test.ts       Testes de contratos e IDs REST
 backend/
   pom.xml                    Configuração Maven / Spring Boot
   src/main/java/             Domain, DTOs, Repository, Service, Controller
-  src/main/resources/        Configuração da API
+  src/main/resources/        Configuração da API e migrações Flyway
   src/test/                  Testes de serviço e HTTP
   README.md                  Contratos REST, enums e exemplos PowerShell
 ```
 
-Angular 20, TypeScript, roteamento Angular Router, signals e formulários Angular; gráficos desenhados com CSS. Não são utilizadas APIs externas. O módulo Angular ainda não consome a nova API Java.
+Angular 20, TypeScript, roteamento Angular Router, signals e formulários Angular; gráficos desenhados com CSS. O modo integrado consome a API Java local com HttpClient e proxy de desenvolvimento. Nenhuma API externa é necessária.
 
 ## Regras dos indicadores
 
@@ -291,15 +415,15 @@ Angular 20, TypeScript, roteamento Angular Router, signals e formulários Angula
 - Qualidade = aprovadas / produção × 100, quando há produção.
 - Progresso de uma ordem = aprovadas vinculadas / quantidade planejada × 100. A barra visual é limitada a 100%; o percentual pode ultrapassar 100% se houver registros antigos acima da meta. Novos apontamentos não podem aumentar o excedente.
 - O filtro de período se aplica aos apontamentos, não aos estados atuais das máquinas/ordens/manutenções.
-- Os dados fictícios são gerados com base na data local ao iniciar sem dados ou restaurar o exemplo.
+- Os dados fictícios do Angular são gerados com base na data local ao iniciar sem dados ou restaurar o exemplo.
 - OEE é exibido apenas nas apurações válidas, com tempos e capacidade ideal informados. Não é um indicador de chão de fábrica validado por sensores.
 
 ## Limites da etapa
 
-- Dados são fictícios e ficam restritos ao navegador/dispositivo; não há sincronização entre usuários nem controle de concorrência em várias abas.
+- O modo local conserva os dados fictícios no navegador. O modo PostgreSQL compartilha dados por API, mas não atualiza outras sessões em tempo real.
 - Status físico das máquinas e manutenção são atualizados manualmente, com validações; ordens usam o fluxo de status implementado na etapa 4.
 - A interface não é um sistema de produção industrial pronto para uso empresarial.
-- Próximas etapas: PostgreSQL e integração Angular/API, autenticação e permissões, relatórios e testes finais.
+- Próximas etapas: autenticação e permissões, relatórios e testes finais.
 
 ## Publicar no GitHub
 
@@ -319,13 +443,13 @@ Para atualizar um repositório já criado, mantenha a pasta oculta `.git` do seu
 ```powershell
 git status
 git add .
-git commit -m "feat: API REST Java e Spring Boot"
+git commit -m "feat: integra Angular à API e ao PostgreSQL"
 git push
 ```
 
 O .gitignore exclui dependências instaladas, cache e build. Mantenha package-lock.json no repositório para reproduzir a instalação.
 
-## Validação da versão 0.7.0
+## Validação da versão 0.7.0 (histórico)
 
 A suíte Angular preserva os 50 testes da etapa 06. Consulte a documentação do backend para os testes Java e HTTP.
 

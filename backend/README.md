@@ -1,6 +1,6 @@
 # API REST — Gestão de Produção Industrial
 
-Primeira versão do backend (0.7.0), em desenvolvimento. Java 21, Spring Boot 3.5.11 e Maven. Sem PostgreSQL, autenticação, sincronização com Angular ou deploy público. As duas aplicações têm conjuntos de dados independentes. Todos os registros da API são perdidos ao reiniciá-la.
+Backend em desenvolvimento (0.8.0-SNAPSHOT, passo 8.6). Java 21, Spring Boot 3.5.11 e Maven. O perfil postgres aplica migrações Flyway, valida as entidades JPA e persiste os registros industriais no PostgreSQL. O perfil padrão mantém a demonstração em memória. O frontend Angular consome a API no perfil postgres por meio do proxy de desenvolvimento. Autenticação e deploy público ainda não foram implementados. Consulte o [README principal](../README.md) para configurar e verificar o perfil postgres.
 
 ## Executar no Windows
 
@@ -14,15 +14,17 @@ mvn clean test
 mvn spring-boot:run
 ```
 
-A API fica em `http://127.0.0.1:8080/api`. Dados fictícios são inicializados por padrão. Para iniciar sem exemplos, use `mvn spring-boot:run "-Dspring-boot.run.arguments=--app.seed=false"`. O relógio usa America/Sao_Paulo e as datas/horários são JSON ISO-8601.
+A API fica em `http://127.0.0.1:8080/api`. Dados fictícios são inicializados por padrão somente no perfil de memória. No perfil postgres, `APP_SEED=true` é opcional e só preenche um banco inteiramente vazio. Para iniciar sem exemplos, use `mvn spring-boot:run "-Dspring-boot.run.arguments=--app.seed=false"`. O relógio usa America/Sao_Paulo e as datas/horários são JSON ISO-8601.
 
 ## Arquitetura
 
 - **Controller:** valida solicitações HTTP e retorna JSON.
 - **DTO:** records que aceitam apenas campos modificáveis; IDs, timestamps das paradas e histórico são definidos pelo servidor.
-- **Service:** regras de domínio e coordenação entre repositórios; operações sincronizadas para evitar alterações concorrentes no mesmo processo.
+- **Service:** regras de domínio e coordenação entre repositórios; operações sincronizadas no modo memória; no perfil postgres um proxy de serviço envolve cada operação em uma transação e adquire um bloqueio consultivo PostgreSQL (liberado ao final da transação).
 - **Domain:** records imutáveis, enums de código estável e histórico de eventos.
-- **Repository:** interface tipada e implementação em memória. A camada de persistência será substituída na etapa 08.
+- **Repository:** interface tipada, implementação em memória e adaptador JPA genérico. O histórico da ordem é acrescentado sem recriar os eventos antigos.
+- **Persistence/entity:** entidades JPA e relações, separadas dos contratos REST.
+- **Flyway:** migrações SQL versionadas; Hibernate valida o esquema, sem gerar DDL.
 - **Config:** inicialização de exemplos e relógio.
 
 ## Contratos REST
@@ -43,6 +45,8 @@ Prefixo de todas as rotas: `/api`.
 
 Rotas complementares:
 
+- GET /banco — conexão real (somente perfil postgres).
+- GET /banco/esquema — versão da migração e tabelas industriais (somente perfil postgres).
 - GET /saude — estado, versão, modo de armazenamento.
 - GET /snapshot — fotografia coerente dos registros em memória.
 - GET /maquinas/{id}/disponibilidade — AVAILABLE, IN_USE ou UNAVAILABLE.
@@ -115,10 +119,12 @@ Exemplo de erro JSON:
 
 ## Testes
 
-`mvn clean test` executa testes de serviço e de integração HTTP com MockMvc. `mvn clean package` também produz o JAR executável. Os testes de integração carregam o contexto Spring sem dados de exemplo. Na validação da etapa, 11 testes passaram (8 de serviço e 3 HTTP), o JAR foi gerado e executado, e o smoke test HTTP confirmou o fluxo de parada/retomada e o relatório. O Mockito é configurado para usar subclass mock maker nos testes; eles não precisam de mock inline.
+`mvn clean test` executa testes de serviço e de integração HTTP com MockMvc. `mvn clean package` também produz o JAR executável. Os testes de integração carregam o contexto Spring sem dados de exemplo. Na validação histórica da etapa 07, 11 testes passaram (8 de serviço e 3 HTTP), o JAR foi gerado e executado, e o smoke test HTTP confirmou o fluxo de parada/retomada e o relatório. O Mockito é configurado para usar subclass mock maker nos testes; eles não precisam de mock inline.
+
+Com `RUN_POSTGRES_TESTS=true` e credenciais locais, os testes opt-in verificam conexão, migração, mapeamentos, restrições SQL e serviços transacionais no PostgreSQL real. As escritas de teste são revertidas ao término de cada teste; a migração permanece aplicada.
 
 ## Limitações
 
-- In-memory, sem JPA, PostgreSQL, autenticação, permissões, paginação ou frontend conectado. Não é API pronta para uso real. O servidor fica restrito a 127.0.0.1 por padrão.
-- Os códigos de enum são independentes dos rótulos em português do Angular; a etapa 08 terá mapeamento e migração explícitos, sem misturar os dados do localStorage automaticamente.
+- Persistência disponível somente com perfil postgres ativo. O bloqueio global prioriza consistência em um protótipo; consultas ainda não são paginadas e não há otimização de alto volume. Sem autenticação, permissões ou paginação. Não é API pronta para uso real. O servidor fica restrito a 127.0.0.1 por padrão.
+- Os códigos de enum são independentes dos rótulos em português do Angular; o frontend utiliza mapeamento explícito, sem misturar os dados do localStorage automaticamente.
 - Não é auditoria imutável nem garantia transacional distribuída; os dados são recalculados quando apontamentos alteram. Não há coleta de sensores, ciclo ideal por produto ou períodos planejados descontínuos.

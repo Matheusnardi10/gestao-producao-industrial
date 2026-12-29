@@ -4,19 +4,27 @@ import br.com.gestaoproducao.domain.Domain.*;
 import br.com.gestaoproducao.domain.Domain.Period;
 import br.com.gestaoproducao.dto.Requests.*;
 import br.com.gestaoproducao.repository.*;
-import org.springframework.stereotype.Service;
 import java.time.*;
 import java.text.Normalizer;
 import java.util.*;
 import java.util.function.Predicate;
+import java.util.function.Consumer;
 import static br.com.gestaoproducao.service.BusinessException.*;
 
-/** All mutations go through this monitor. In stage 08 replace it with database transactions/locking. */
-@Service
+/** Rules shared by the memory and transactional PostgreSQL profiles. */
 public class IndustrialService {
     private final IndustrialStore store;
     private final Clock clock;
     public IndustrialService(IndustrialStore store,Clock clock){this.store=store;this.clock=clock;}
+    public String storage(){return store.storage();}
+    /** The whole seed is one transaction in PostgreSQL, and only an entirely empty store is eligible. */
+    public synchronized void seedIfEmpty(Consumer<IndustrialService> seed) {
+        Snapshot state=snapshot();
+        if(!state.sectors().isEmpty() || !state.products().isEmpty() || !state.operators().isEmpty()
+            || !state.machines().isEmpty() || !state.orders().isEmpty() || !state.entries().isEmpty()
+            || !state.maintenance().isEmpty() || !state.downtimes().isEmpty() || !state.periods().isEmpty())return;
+        seed.accept(this);
+    }
     private String id(String prefix){return prefix+"-"+UUID.randomUUID();}
     private static String text(String s){return s==null?"":s.trim();}
     private static String normalized(String s){return Normalizer.normalize(text(s),Normalizer.Form.NFD).replaceAll("\\p{M}","").toLowerCase(Locale.ROOT);}
@@ -76,7 +84,7 @@ public class IndustrialService {
         return store.machines.save(new Machine(id==null?id("M"):id,text(input.name()),input.sectorId(),input.status(),input.capacity()));
     }
     private Order event(Order o,OrderStatus status,String type,String detail){
-        ArrayList<Event> events=new ArrayList<>(o.history());events.add(new Event(type,clock.instant(),detail,status));
+        ArrayList<Event> events=new ArrayList<>(o.history());events.add(new Event(type,clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS),detail,status));
         return new Order(o.id(),o.productId(),o.machineId(),o.target(),o.due(),o.priority(),status,events);
     }
     public synchronized ProductionTotals orderTotals(String id){get(store.orders,id);return totals(store.entries.findAll().stream().filter(e->e.orderId().equals(id)).toList());}
@@ -140,7 +148,7 @@ public class IndustrialService {
     public synchronized Downtime startStop(StopInput input){
         linked(store.machines,input.machineId());
         check(any(store.downtimes,d->d.machineId().equals(input.machineId())&&d.endedAt()==null),"Já existe parada aberta para a máquina.");
-        Instant now=clock.instant();
+        Instant now=clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         check(any(store.downtimes,d->d.machineId().equals(input.machineId())&&d.endedAt()!=null&&d.endedAt().isAfter(now)),"Horário anterior à última parada.");
         List<Order> active=activeOrders(input.machineId());
         check(active.size()>1,"Conflito de ordens em produção.");
@@ -151,7 +159,7 @@ public class IndustrialService {
     }
     public synchronized Downtime endStop(String id){
         Downtime d=get(store.downtimes,id);check(d.endedAt()!=null,"Parada já encerrada.");
-        Instant now=clock.instant();check(now.isBefore(d.startedAt()),"Horário de encerramento inválido.");
+        Instant now=clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);check(now.isBefore(d.startedAt()),"Horário de encerramento inválido.");
         Downtime ended=new Downtime(d.id(),d.machineId(),d.orderId(),d.reason(),d.kind(),d.description(),d.startedAt(),now);
         if(d.orderId()!=null){Order o=get(store.orders,d.orderId());store.orders.save(event(o,o.status(),"STOP_ENDED",id+": retomada manual necessária."));}
         return store.downtimes.save(ended);
@@ -164,9 +172,9 @@ public class IndustrialService {
         require(Boolean.TRUE.equals(input.confirmed()),"Confirme a cobertura do turno.");
         require(Double.isFinite(input.idealRate())&&input.idealRate()>0,"Capacidade ideal inválida.");
         require(input.startAt().isBefore(input.endAt())&&!input.startAt().isBefore(begin.toInstant())&&!input.endAt().isAfter(end.toInstant()),"Janela planejada deve estar dentro do turno.");
-        require(!end.toInstant().isAfter(clock.instant()),"Somente turnos encerrados podem ser apurados.");
+        require(!end.toInstant().isAfter(clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS)),"Somente turnos encerrados podem ser apurados.");
         check(any(store.periods,p->p.machineId().equals(input.machineId())&&((p.date().equals(input.date())&&p.shift()==input.shift())||(p.startAt().isBefore(input.endAt())&&p.endAt().isAfter(input.startAt())))),"Apuração já existente ou sobreposta.");
-        return store.periods.save(new Period(id("PER"),input.machineId(),input.date(),input.shift(),input.startAt(),input.endAt(),input.idealRate(),clock.instant()));
+        return store.periods.save(new Period(id("PER"),input.machineId(),input.date(),input.shift(),input.startAt(),input.endAt(),input.idealRate(),clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS)));
     }
     public synchronized void deleteSector(String id){get(store.sectors,id);check(any(store.machines,m->m.sectorId().equals(id))||any(store.operators,o->id.equals(o.sectorId())),"Setor possui vínculos.");store.sectors.delete(id);}
     public synchronized void deleteProduct(String id){get(store.products,id);check(any(store.orders,o->o.productId().equals(id)),"Produto possui ordens vinculadas.");store.products.delete(id);}

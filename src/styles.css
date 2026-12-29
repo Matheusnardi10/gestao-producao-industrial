@@ -31,3 +31,13 @@
 /* Etapa 06 — indicadores */
 .dashboard-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr))}.oee-coverage{display:flex;gap:20px;flex-wrap:wrap;font-size:12px;color:#60738b;margin:0 0 14px;padding:0 4px}.oee-coverage strong{color:#263951}.time-total{display:grid;gap:6px;padding:10px 0 0}.time-total strong{font-size:28px}.time-total small{font-size:12px}.reliability-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:24px}.reliability-grid>div{display:grid;gap:7px;background:#f5f8fc;border:1px solid var(--line);padding:13px;border-radius:8px}.reliability-grid span{font-weight:650;color:#526781;font-size:12px}.reliability-grid strong{font-size:21px}.reliability-grid small{line-height:1.4}.confirm-coverage{display:flex!important;align-items:flex-start;gap:9px;line-height:1.6}.confirm-coverage input{width:auto!important;min-height:0!important;margin:5px 0 0!important;flex-shrink:0}.oee-issue{max-width:160px;color:#97620f;white-space:normal}.oee-table td{font-variant-numeric:tabular-nums}.pareto-row>small{display:block;margin-top:6px}.oee-table td:first-child{min-width:166px}
 @media(max-width:700px){.dashboard-shortcuts{grid-template-columns:1fr 1fr}.dashboard-shortcuts .attention-item:last-child{grid-column:1/-1}.oee-coverage{gap:8px 15px}.oee-table td:first-child{min-width:0}.oee-issue{max-width:100%}.reliability-grid strong{font-size:18px}}
+
+/* Explicit storage mode and recoverable connection state. */
+.local-status .dot.offline,.demo-tag .dot.offline{background:#e4a247}
+.topbar-right{display:flex;align-items:center;gap:10px}
+.connection-panel{max-width:660px;margin:36px auto;padding:32px;display:flex;align-items:flex-start;flex-direction:column;gap:12px}
+.connection-panel h1{font-size:1.45rem;margin:0}
+.connection-panel p{margin:0;line-height:1.55}
+.connection-panel .connection-hint{font-size:.85rem;color:#687587}
+.sidebar-bottom .reset:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:600px){.connection-panel{margin:12px 0;padding:22px}.local-status{font-size:.72rem}.topbar-right{gap:4px}}

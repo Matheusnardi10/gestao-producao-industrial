@@ -16,18 +16,18 @@ import { orderDeadline, orderMetrics, progress, referenceName, Order, OrderActio
       <div class="workflow-body">
         <div class="workflow-machine"><lucide-icon name="factory" [size]="22"/><div><small>Disponibilidade da máquina</small><a class="record-link" [routerLink]="['/maquinas',o.machineId]">{{machineName(o.machineId)}}</a></div><span class="badge" [class]="tone(availability(o.machineId))">{{availability(o.machineId)}}</span></div>
         <div class="workflow-actions">
-          @if(o.status==='Planejada'){<button class="primary" [disabled]="!!blocked(o,'start')" (click)="request('start')"><lucide-icon name="play" [size]="18"/> Iniciar produção</button>}
-          @if(o.status==='Em produção'){<button class="secondary" (click)="request('pause')"><lucide-icon name="pause" [size]="18"/> Pausar ordem</button>}
-          @if(o.status==='Pausada'){<button class="primary" [disabled]="!!blocked(o,'resume')" (click)="request('resume')"><lucide-icon name="play" [size]="18"/> Retomar produção</button>}
-          @if(o.status==='Em produção'||o.status==='Pausada'){<button class="primary finish-button" [disabled]="!!blocked(o,'finish')" (click)="request('finish')"><lucide-icon name="check-circle-2" [size]="18"/> Concluir ordem</button>}
-          @if(isOpen(o.status)){<button class="secondary danger-button" (click)="request('cancel')"><lucide-icon name="x" [size]="17"/> Cancelar ordem</button>}
+          @if(o.status==='Planejada'){<button class="primary" [disabled]="store.busy()||!!blocked(o,'start')" (click)="request('start')"><lucide-icon name="play" [size]="18"/> Iniciar produção</button>}
+          @if(o.status==='Em produção'){<button class="secondary" [disabled]="store.busy()" (click)="request('pause')"><lucide-icon name="pause" [size]="18"/> Pausar ordem</button>}
+          @if(o.status==='Pausada'){<button class="primary" [disabled]="store.busy()||!!blocked(o,'resume')" (click)="request('resume')"><lucide-icon name="play" [size]="18"/> Retomar produção</button>}
+          @if(o.status==='Em produção'||o.status==='Pausada'){<button class="primary finish-button" [disabled]="store.busy()||!!blocked(o,'finish')" (click)="request('finish')"><lucide-icon name="check-circle-2" [size]="18"/> Concluir ordem</button>}
+          @if(isOpen(o.status)){<button class="secondary danger-button" [disabled]="store.busy()" (click)="request('cancel')"><lucide-icon name="x" [size]="17"/> Cancelar ordem</button>}
         </div>
       </div>
       @if(o.status==='Planejada'&&blocked(o,'start')){<div class="workflow-note warning-text"><lucide-icon name="circle-alert" [size]="16"/> {{blocked(o,'start')}}</div>}
       @if(o.status==='Pausada'&&blocked(o,'resume')){<div class="workflow-note warning-text"><lucide-icon name="circle-alert" [size]="16"/> {{blocked(o,'resume')}}</div>}
       @if(o.status==='Em produção'&&!canPoint(o)){<div class="workflow-note warning-text"><lucide-icon name="circle-alert" [size]="16"/> Máquina indisponível ou com conflito de ordens. Pause a ordem para resolver.</div>}
       @if((o.status==='Em produção'||o.status==='Pausada')&&metrics()!.remaining>0){<div class="workflow-note"><lucide-icon name="circle-alert" [size]="16"/> Faltam {{metrics()?.remaining|number}} peças aprovadas antes de concluir.</div>}
-      @if(pendingAction();as action){<div class="workflow-confirm"><label [attr.for]="'action-reason'">{{action==='pause'?'Motivo da pausa':'Motivo do cancelamento'}}</label><textarea id="action-reason" rows="2" [value]="reason()" (input)="reason.set($any($event.target).value)" placeholder="Descreva o motivo"></textarea><div><button class="secondary" (click)="dismiss()">Voltar</button><button class="primary" [disabled]="!reason().trim()" (click)="confirmAction(action)">Confirmar {{action==='pause'?'pausa':'cancelamento'}}</button></div></div>}
+      @if(pendingAction();as action){<div class="workflow-confirm"><label [attr.for]="'action-reason'">{{action==='pause'?'Motivo da pausa':'Motivo do cancelamento'}}</label><textarea id="action-reason" rows="2" [value]="reason()" (input)="reason.set($any($event.target).value)" placeholder="Descreva o motivo"></textarea><div><button class="secondary" (click)="dismiss()">Voltar</button><button class="primary" [disabled]="store.busy()||!reason().trim()" (click)="confirmAction(action)">Confirmar {{action==='pause'?'pausa':'cancelamento'}}</button></div></div>}
       @if(error()){<p class="workflow-note late-text" role="alert">{{error()}}</p>}
       @if(notice()){<p class="workflow-note good-text" role="status">{{notice()}}</p>}
     </article>
@@ -58,7 +58,7 @@ import { orderDeadline, orderMetrics, progress, referenceName, Order, OrderActio
 `})
 export class DetailComponent {
   private route=inject(ActivatedRoute);
-  private store=inject(DataService);
+  readonly store=inject(DataService);
   private params=toSignal(this.route.paramMap,{initialValue:this.route.snapshot.paramMap});
   private routeData=toSignal(this.route.data,{initialValue:this.route.snapshot.data});
   kind=computed(()=>this.routeData()['kind']);
@@ -83,15 +83,17 @@ export class DetailComponent {
   workflowText(o:Order){return ({'Planejada':'Inicie a ordem quando o equipamento estiver disponível.','Em produção':'Registre as peças produzidas, pause se necessário ou conclua após atingir a meta.','Pausada':'Retome quando o equipamento estiver disponível.','Concluída':'Ordem encerrada. O histórico permanece disponível para consulta.','Cancelada':'Ordem cancelada. Os apontamentos anteriores foram preservados.'})[o.status];}
   eventIcon(type:string){return ['Iniciada','Retomada'].includes(type)?'play':type==='Pausada'?'pause':type==='Concluída'?'check-circle-2':type==='Cancelada'?'x':type.startsWith('Apontamento')?'list-checks':'clipboard-list';}
   request(action:OrderAction){
+    if(this.store.busy())return;
     this.error.set('');this.notice.set('');
     if(action==='pause'||action==='cancel'){this.pendingAction.set(action);this.reason.set('');return;}
     if(action==='finish'&&!confirm('Concluir a ordem? Após a conclusão, os apontamentos ficarão bloqueados.'))return;
     this.confirmAction(action);
   }
   dismiss(){this.pendingAction.set(null);this.reason.set('');this.error.set('');}
-  confirmAction(action:OrderAction){
+  async confirmAction(action:OrderAction){
+    if(this.store.busy())return;
     const id=this.id();if(!id)return;
-    const err=this.store.transition(id,action,this.reason());
+    const err=await this.store.transition(id,action,this.reason());
     if(err){this.error.set(err);return;}
     this.dismiss();this.notice.set('Situação da ordem atualizada.');
   }

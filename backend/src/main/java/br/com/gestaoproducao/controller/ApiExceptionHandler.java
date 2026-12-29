@@ -11,6 +11,10 @@ import java.util.*;
 @RestControllerAdvice
 public class ApiExceptionHandler {
     public record ApiError(String code,String message,Map<String,String> fields){}
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<ApiError> integrity(Exception e){
+        return ResponseEntity.status(409).body(new ApiError("DATABASE_CONFLICT","A operação viola uma restrição de integridade do banco.",Map.of()));
+    }
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiError> business(BusinessException e){return ResponseEntity.status(e.status()).body(new ApiError(e.code(),e.getMessage(),Map.of()));}
     @ExceptionHandler(MethodArgumentNotValidException.class)

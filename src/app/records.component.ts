@@ -30,7 +30,7 @@ const meta={
     @if(section()==='orders'||section()==='entries'){<label>{{section()==='orders'?'Produto':'Operador'}}<select aria-label="Filtrar por cadastro" [ngModel]="catalogFilter()" (ngModelChange)="catalogFilter.set($event);page.set(1)"><option value="">Todos</option>@for(item of catalogOptions();track item.value){<option [value]="item.value">{{item.label}}</option>}</select></label>}
     @if(section()==='orders'||section()==='maintenance'){<label>Prazo<select aria-label="Filtrar por prazo" [ngModel]="deadlineFilter()" (ngModelChange)="deadlineFilter.set($event);page.set(1)"><option value="">Todos</option><option value="atraso">Atrasados</option>@if(section()==='orders'){<option value="hoje">Vence hoje</option><option value="amanha">Vence amanhã</option>}</select></label>}
     @if(hasDate()){<label>De<input type="date" aria-label="Data inicial" [ngModel]="from()" (ngModelChange)="from.set($event);page.set(1)"/></label><label>Até<input type="date" aria-label="Data final" [ngModel]="to()" (ngModelChange)="to.set($event);page.set(1)"/></label>}
-    <label>Ordenar por<select aria-label="Ordenar registros" [ngModel]="sort()" (ngModelChange)="sort.set($event);page.set(1)"><option value="recent">ID mais recente</option><option value="old">ID mais antigo</option>@if(hasDate()){<option value="date">Data crescente</option><option value="date-desc">Data decrescente</option>}@else{<option value="name">Nome A–Z</option>}</select></label>
+    <label>Ordenar por<select aria-label="Ordenar registros" [ngModel]="sort()" (ngModelChange)="sort.set($event);page.set(1)"><option value="recent">{{store.mode()==='postgres'?'ID decrescente':'ID mais recente'}}</option><option value="old">{{store.mode()==='postgres'?'ID crescente':'ID mais antigo'}}</option>@if(hasDate()){<option value="date">Data crescente</option><option value="date-desc">Data decrescente</option>}@else{<option value="name">Nome A–Z</option>}</select></label>
     @if(hasFilters()){<button class="text-link clear-filters" (click)="clearFilters()"><lucide-icon name="x" [size]="15"/> Limpar filtros</button>}
   </div>
   @if(from()&&to()&&from()>to()){<p class="filter-error" role="alert">A data inicial deve ser anterior ou igual à data final.</p>}
@@ -58,11 +58,11 @@ const meta={
  @switch(field.type){@case('select'){<select [name]="field.key" [(ngModel)]="draft[field.key]" [required]="field.required!==false"><option value="">{{field.required===false?'Não definido':'Selecione'}}</option>@for(o of field.options;track o.value){<option [value]="o.value">{{o.label}}</option>}</select>}
  @case('textarea'){<textarea rows="3" [name]="field.key" [(ngModel)]="draft[field.key]" [required]="field.required!==false"></textarea>}
  @default{<input [type]="field.type" [name]="field.key" [(ngModel)]="draft[field.key]" [required]="field.required!==false" [attr.min]="field.min ?? null" [attr.step]="field.type==='number'?1:null"/>}}
- @if(field.type==='select'&&field.required!==false&&!field.options?.length){<small class="field-hint">Nenhum cadastro disponível. Cadastre ou ative um registro antes de continuar.</small>}</label>}</div>@if(error()){<p class="form-error" role="alert">{{error()}}</p>}<div class="dialog-footer"><button type="button" class="secondary" (click)="close()">Cancelar</button><button class="primary" type="submit" [disabled]="f.invalid">Salvar registro</button></div></form></section></div>}
+ @if(field.type==='select'&&field.required!==false&&!field.options?.length){<small class="field-hint">Nenhum cadastro disponível. Cadastre ou ative um registro antes de continuar.</small>}</label>}</div>@if(error()){<p class="form-error" role="alert">{{error()}}</p>}<div class="dialog-footer"><button type="button" class="secondary" (click)="close()">Cancelar</button><button class="primary" type="submit" [disabled]="f.invalid||store.busy()">Salvar registro</button></div></form></section></div>}
 @if(error()&&!modal()){<div class="error-toast" role="alert">{{error()}} <button class="icon-btn" aria-label="Fechar aviso" (click)="error.set('')"><lucide-icon name="x" [size]="16"/></button></div>}
 `})
 export class RecordsComponent {
- private store=inject(DataService);
+ readonly store=inject(DataService);
  private route=inject(ActivatedRoute);
  private router=inject(Router);
  private injector=inject(Injector);
@@ -126,7 +126,8 @@ export class RecordsComponent {
    return true;
   });
   const id=(r:RecordData)=>Number(r.id.split('-')[1]);
-  return rows.sort((a,b)=>this.sort()==='old'?id(a)-id(b):this.sort()==='name'?('name' in a?a.name:'').localeCompare('name' in b?b.name:'','pt-BR'):this.sort()==='date'?this.recordDate(a).localeCompare(this.recordDate(b)):this.sort()==='date-desc'?this.recordDate(b).localeCompare(this.recordDate(a)):id(b)-id(a));
+  const compareId=(a:RecordData,b:RecordData)=>this.store.mode()==='postgres'?a.id.localeCompare(b.id):id(a)-id(b);
+  return rows.sort((a,b)=>this.sort()==='old'?compareId(a,b):this.sort()==='name'?('name' in a?a.name:'').localeCompare('name' in b?b.name:'','pt-BR'):this.sort()==='date'?this.recordDate(a).localeCompare(this.recordDate(b)):this.sort()==='date-desc'?this.recordDate(b).localeCompare(this.recordDate(a)):compareId(b,a));
  });
  pageCount=computed(()=>Math.max(1,Math.ceil(this.filtered().length/this.pageSize())));
  currentPage=computed(()=>Math.min(this.page(),this.pageCount()));
@@ -196,9 +197,10 @@ export class RecordsComponent {
    this.modal.set(true);
    afterNextRender(()=>document.querySelector<HTMLElement>('.dialog input,.dialog select,.dialog textarea')?.focus(),{injector:this.injector});
  }
- close(){this.modal.set(false);this.error.set('');const previous=this.returnFocus;this.returnFocus=null;if(previous?.isConnected)previous.focus();}
+ close(){if(this.store.busy())return;this.modal.set(false);this.error.set('');const previous=this.returnFocus;this.returnFocus=null;if(previous?.isConnected)previous.focus();}
  trapFocus(event:Event){if(!(event instanceof KeyboardEvent))return;if(event.key!=='Tab')return;const els=Array.from(document.querySelectorAll<HTMLElement>('.dialog button:not([disabled]),.dialog input,.dialog select,.dialog textarea'));const first=els[0],last=els[els.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
- save(){
+ async save(){
+   if(this.store.busy())return;
    const d={...this.draft};
    for(const f of this.fields()){
     if(typeof d[f.key]==='string')d[f.key]=d[f.key].trim();
@@ -213,12 +215,13 @@ export class RecordsComponent {
     if(d.scrap>0&&!d.reason){this.error.set('Informe o motivo do refugo.');return;}
     if(d.date>day()){this.error.set('A data do apontamento não pode ser futura.');return;}
    }
-   const problem=this.store.save(this.section(),d as RecordData);if(problem){this.error.set(problem);return;}this.close();this.page.set(1);this.notice.set('Registro salvo com sucesso.');
+   const problem=await this.store.save(this.section(),d as RecordData,this.editing());if(problem){this.error.set(problem);return;}this.close();this.page.set(1);this.notice.set('Registro salvo com sucesso.');
  }
- remove(r:RecordData){
+ async remove(r:RecordData){
+   if(this.store.busy())return;
    this.error.set('');this.notice.set('');
    if(!confirm('Excluir o registro '+r.id+'?'))return;
-   const err=this.store.remove(this.section(),r.id);
+   const err=await this.store.remove(this.section(),r.id);
    if(err)this.error.set(err);else {this.page.set(this.currentPage());this.notice.set('Registro excluído com sucesso.');}
  }
 }

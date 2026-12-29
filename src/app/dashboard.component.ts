@@ -38,7 +38,7 @@ import { ICONS } from './icons';
     <div class="maintenance-list">@for(m of pending();track m.id){<div class="maintenance-line"><span class="tile amber"><lucide-icon name="wrench" [size]="18"/></span><div><a class="record-link" [routerLink]="['/maquinas',m.machineId]">{{machineName(m.machineId)}}</a><small>{{m.type}} · {{m.date.split('-').reverse().join('/')}}</small></div><span class="badge" [class.warning]="m.status==='Em execução'" [class.neutral]="m.status==='Agendada'">{{m.status}}</span></div>}@empty{<p class="empty">Nenhuma manutenção pendente.</p>}</div>
   </article>
 </div>
-<div class="info-note"><lucide-icon name="circle-alert" [size]="17"/> Os indicadores são calculados a partir dos apontamentos fictícios. O OEE considera apenas turnos apurados e válidos no período; consulte Indicadores para verificar a cobertura.</div>
+<div class="info-note"><lucide-icon name="circle-alert" [size]="17"/> Os indicadores são calculados a partir dos apontamentos registrados. O OEE considera apenas turnos apurados e válidos no período; consulte Indicadores para verificar a cobertura.</div>
 `})
 export class DashboardComponent {
   oee=computed(()=>summarizePeriods(this.data().periods.filter(p=>p.date>=day(1-this.period())&&p.date<=day()).map(p=>periodMetrics(this.data(),p))).oee);
