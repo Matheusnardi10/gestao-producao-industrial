@@ -1,6 +1,6 @@
 # Sistema de Gestão de Produção Industrial
 
-> **Status: em desenvolvimento ativo** — versão 0.5.0 (etapa 05).
+> **Status: em desenvolvimento ativo** — versão 0.6.0 (etapa 06).
 > Projeto de portfólio em evolução. Ainda não indicado para uso em operação industrial real.
 
 Frontend demonstrativo para acompanhamento de operações industriais. O projeto não possui nome comercial, servidor de API, banco de dados ou autenticação nesta etapa.
@@ -12,7 +12,7 @@ Frontend demonstrativo para acompanhamento de operações industriais. O projeto
 - [x] Etapa 03 — Cadastros de produtos, setores e operadores
 - [x] Etapa 04 — Regras de negócio e controle de produção
 - [x] Etapa 05 — Controle de paradas e qualidade
-- [ ] Etapa 06 — Indicadores industriais e OEE
+- [x] Etapa 06 — Indicadores industriais e OEE
 - [ ] Etapa 07 — Backend Java / Spring Boot
 - [ ] Etapa 08 — PostgreSQL e integração frontend/backend
 - [ ] Etapa 09 — Autenticação, permissões e segurança
@@ -26,6 +26,45 @@ Frontend demonstrativo para acompanhamento de operações industriais. O projeto
 - **Apontamentos:** ordem, data, turno, operador, peças aprovadas, rejeitadas, classificação e motivo do refugo.
 - **Manutenção:** intervenções preventivas/corretivas, data, responsável, descrição e status.
 - **Persistência local:** alterações no localStorage; botão para restaurar dados de exemplo. A exclusão de máquinas e ordens vinculadas é bloqueada para preservar as referências.
+
+## Novidades da etapa 6
+
+- **Indicadores industriais / OEE:** nova tela com filtros de período, máquina e turno, cartões de disponibilidade, desempenho, qualidade e OEE, comparação de máquinas, distribuição do tempo, MTBF/MTTR e tabela de apurações com exportação CSV.
+- **Apuração de turno:** cadastro de uma janela planejada de produção em um turno já encerrado, com capacidade ideal (peças/hora) registrada na apuração. A capacidade atual da máquina é sugerida, mas pode ser corrigida antes de salvar. Uma apuração por máquina, data e turno, sem sobreposição.
+- Horários adotados para a demonstração: 1º turno 06h–14h, 2º turno 14h–22h, 3º turno 22h–06h do dia seguinte. O turno noturno é identificado pelo dia em que começa. A janela pode ser menor que o turno, mas deve ser contínua e estar dentro dele.
+- O operador precisa confirmar que todas as peças apontadas no turno pertencem à janela planejada e que todas as interrupções foram registradas. Não há informação de horário individual dos apontamentos; o vínculo é por máquina, data e turno. A capacidade ideal é uniforme dentro de uma apuração; não há ciclo ideal por produto nesta etapa.
+- Paradas que intersectam a janela são recortadas aos seus limites; intervalos sobrepostos são unidos sem duplicar minutos. Paradas planejadas e não planejadas dentro da janela contam como perda; o tempo que não foi programado para produzir deve estar fora dela. Intervalos internos não produtivos e calendários complexos ainda não são suportados.
+- Apurações inconsistentes (por exemplo, desempenho superior a 100% ou parada em aberto no intervalo) são sinalizadas e excluídas do consolidado. Sem apuração, o OEE não é calculado. Turno confirmado com zero produção tem OEE zero, com qualidade indefinida.
+- A apuração conserva o parâmetro de capacidade ideal; os indicadores são recalculados quando os registros vinculados mudam. Não é um fechamento contábil ou de auditoria imutável. Para corrigir a janela, remova a apuração e refaça-a; os apontamentos e paradas permanecem intactos.
+- É possível acompanhar quantos conjuntos máquina/data/turno com apontamento ainda não têm apuração. Turnos sem qualquer registro conhecido não podem ser inferidos automaticamente. As horas consolidadas são horas-máquina, e não horas corridas de fábrica.
+
+### Fórmulas e interpretação
+
+| Indicador | Fórmula (minutos e peças) |
+|---|---|
+| Tempo de operação estimado | Tempo planejado − união das paradas recortadas |
+| Disponibilidade | Tempo de operação / tempo planejado × 100 |
+| Desempenho | (Peças produzidas × 60 / capacidade ideal em peças/h) / tempo de operação × 100 |
+| Qualidade individual | Peças boas / peças produzidas × 100 |
+| OEE | (Peças boas × 60 / capacidade ideal) / tempo planejado × 100 |
+| MTBF estimado | Tempo de operação observado / número de falhas iniciadas na janela |
+| MTTR estimado | Soma da duração integral de falhas encerradas / quantidade de falhas encerradas |
+
+O OEE também corresponde a disponibilidade × desempenho × qualidade (fatores decimais), quando os três fatores estão definidos. Consolidação usa somas de minutos (tempo ideal bom / planejado), não média simples de porcentagens. A qualidade consolidada é tempo ideal de peças boas / tempo ideal de todas as peças, para preservar a relação entre fatores com diferentes capacidades. MTBF e MTTR consideram somente falhas mecânicas/elétricas não planejadas iniciadas nas janelas válidas, com MTTR usando a duração integral dos eventos encerrados, mesmo que terminem depois da janela. São estimativas sobre a amostra observada; sem falhas ou reparos, não há média. Estados atuais da máquina e registros de manutenção sem duração não são convertidos em horas históricas.
+
+**Exemplo:** 480 minutos planejados, 60 de parada, capacidade ideal de 60 peças/h, 420 peças produzidas e 360 boas: disponibilidade 87,5%, desempenho 100%, qualidade 85,714...%, OEE 75%.
+
+### Teste manual
+
+1. Abra Indicadores / OEE e escolha uma máquina; em ambiente recém-restaurado há apurações demonstrativas dos turnos anteriores.
+2. Para dados migrados, escolha Apurar turno e uma máquina, data anterior e turno com apontamentos. Confirme os horários e a capacidade ideal; marque a cobertura somente se todos os registros forem conhecidos.
+3. Salve, verifique as métricas e tente cadastrar o mesmo turno novamente (deve ser bloqueado).
+4. Filtre a máquina e exporte o CSV. Atualize a página e confirme a persistência.
+5. Remova uma apuração de teste e confirme que os apontamentos e paradas continuam disponíveis. Se não houver apuração, os indicadores ficam indisponíveis.
+
+### Migração para a etapa 6
+
+No mesmo navegador, perfil e endereço/porta, a versão prioriza `industrial-demo-v6` e migra de `industrial-demo-v5`, `industrial-demo-v4`, `industrial-demo-v3` ou `industrial-demo-v1`. Os dados históricos são preservados e não recebem tempos planejados inventados; o usuário deve apurar os turnos. As apurações fictícias só são geradas em uma instalação sem dados ou ao restaurar o exemplo (o que apaga as alterações locais). As chaves antigas não são sobrescritas. O horário adotado é o local do navegador; mantenha o mesmo fuso para os registros.
 
 ## Novidades da etapa 5
 
@@ -188,6 +227,7 @@ src/
     detail.component.ts      Detalhes e históricos vinculados
     stops.component.ts       Controle de paradas
     quality.component.ts     Análise de refugos e Pareto
+    indicators.component.ts  Apuração de turnos e indicadores OEE
     data.service.ts          Estado e armazenamento local
     models.ts                Tipos, migração, referências e cálculos
     icons.ts                 Ícones Lucide
@@ -207,14 +247,14 @@ Angular 20, TypeScript, roteamento Angular Router, signals e formulários Angula
 - Progresso de uma ordem = aprovadas vinculadas / quantidade planejada × 100. A barra visual é limitada a 100%; o percentual pode ultrapassar 100% se houver registros antigos acima da meta. Novos apontamentos não podem aumentar o excedente.
 - O filtro de período se aplica aos apontamentos, não aos estados atuais das máquinas/ordens/manutenções.
 - Os dados fictícios são gerados com base na data local ao iniciar sem dados ou restaurar o exemplo.
-- OEE não é exibido como indicador real: o cálculo necessita também de disponibilidade e desempenho com tempos produtivos confiáveis.
+- OEE é exibido apenas nas apurações válidas, com tempos e capacidade ideal informados. Não é um indicador de chão de fábrica validado por sensores.
 
 ## Limites da etapa
 
 - Dados são fictícios e ficam restritos ao navegador/dispositivo; não há sincronização entre usuários nem controle de concorrência em várias abas.
 - Status físico das máquinas e manutenção são atualizados manualmente, com validações; ordens usam o fluxo de status implementado na etapa 4.
 - A interface não é um sistema de produção industrial pronto para uso empresarial.
-- Próximas etapas: indicadores industriais e OEE (tempo planejado e desempenho), implementar API Spring Boot/PostgreSQL, autenticação e permissões, relatórios e testes de integração.
+- Próximas etapas: backend Java/Spring Boot, PostgreSQL e integração, autenticação e permissões, relatórios e testes de integração.
 
 ## Publicar no GitHub
 
@@ -234,18 +274,18 @@ Para atualizar um repositório já criado, mantenha a pasta oculta `.git` do seu
 ```powershell
 git status
 git add .
-git commit -m "feat: controle de paradas e qualidade"
+git commit -m "feat: indicadores industriais e OEE"
 git push
 ```
 
 O .gitignore exclui dependências instaladas, cache e build. Mantenha package-lock.json no repositório para reproduzir a instalação.
 
-## Validação da versão 0.5.0
+## Validação da versão 0.6.0
 
 - Compilação de produção validada com Node.js 24.
-- Testes de regras de negócio: 39 aprovados.
-- Verificação em Chromium: abertura e encerramento de parada, bloqueio e retomada manual de ordem, classificação obrigatória de refugo, atualização e filtros de qualidade, persistência, migração e layout em 390 px.
-- Os testes automatizados de regras de negócio da etapa 04 continuam passando.
+- Testes de regras de negócio: 50 aprovados.
+- Verificação em Chromium: acesso pelo dashboard e menu, apuração com confirmação, duplicidade, filtros, CSV, remoção, persistência, migração v5 → v6 e layout em 390 px.
+- Os 39 testes automatizados de regras de negócio anteriores continuam passando; 11 verificações específicas de OEE foram acrescentadas. A regressão no Chromium do fluxo de paradas, retomada de ordens, refugo, qualidade e migração antiga também passou.
 - O teste de navegador foi executado no ambiente de desenvolvimento do projeto. A suíte entregue em `tests/` é a de regras de negócio; não requer navegador.
 - O npm pode emitir avisos de depreciação de dependências transitivas e do pacote de ícones. A compilação não apresentou erros. Uma atualização e auditoria de dependências deve preceder a publicação em produção.
 

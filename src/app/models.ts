@@ -18,8 +18,11 @@ export const STOP_REASONS = ['Falha mecânica','Falha elétrica','Setup / troca 
 export type StopReason = typeof STOP_REASONS[number];
 export type StopKind = 'Planejada'|'Não planejada';
 export interface Downtime {id:string;machineId:string;orderId:string|null;reason:StopReason;kind:StopKind;description:string;startedAt:string;endedAt:string|null}
-export interface IndustrialData { downtimes: Downtime[]; machines: Machine[]; orders: Order[]; entries: Entry[]; maintenance: Maintenance[]; sectors:Sector[]; products:Product[]; operators:Operator[] }
-export type Collection = Exclude<keyof IndustrialData,'downtimes'>;
+export const SHIFTS=['1º turno','2º turno','3º turno'] as const;
+export type Shift=typeof SHIFTS[number];
+export interface ProductionPeriod {id:string;machineId:string;date:string;shift:Shift;startAt:string;endAt:string;idealRate:number;confirmedAt:string}
+export interface IndustrialData { periods: ProductionPeriod[]; downtimes: Downtime[]; machines: Machine[]; orders: Order[]; entries: Entry[]; maintenance: Maintenance[]; sectors:Sector[]; products:Product[]; operators:Operator[] }
+export type Collection = Exclude<keyof IndustrialData,'downtimes'|'periods'>;
 export type CatalogCollection = 'sectors'|'products'|'operators';
 export type RecordData = Machine | Order | Entry | Maintenance | Sector | Product | Operator;
 type LegacyMachine=Omit<Machine,'sectorId'>&{sector:string};
@@ -106,6 +109,17 @@ export function makeSeed():IndustrialData {
   const sampleStart=new Date(day(-1)+'T09:00:00');
   data.downtimes=[{id:'PD-001',machineId:'M-001',orderId:null,reason:'Setup / troca de ferramenta',kind:'Planejada',description:'Troca de ferramenta (exemplo).',startedAt:sampleStart.toISOString(),endedAt:new Date(sampleStart.getTime()+25*60000).toISOString()},
     {id:'PD-002',machineId:'M-004',orderId:null,reason:'Falha elétrica',kind:'Não planejada',description:'Revisão do sensor (exemplo).',startedAt:sampleStart.toISOString(),endedAt:new Date(sampleStart.getTime()+40*60000).toISOString()}];
+  // Demonstration periods only: never infer planned times from imported records.
+  const observed=new Map<string,ProductionPeriod>();
+  for(const e of data.entries.filter(e=>e.date<day())){
+    const m=data.machines.find(m=>m.id===data.orders.find(o=>o.id===e.orderId)?.machineId);
+    if(!m||!SHIFTS.includes(e.shift as Shift))continue;
+    const shift=e.shift as Shift,window=shiftWindow(e.date,shift);
+    if(!window)continue;
+    const id=periodId(m.id,e.date,shift);
+    observed.set(id,{id,machineId:m.id,date:e.date,shift,startAt:window.startAt,endAt:window.endAt,idealRate:m.capacity,confirmedAt:new Date().toISOString()});
+  }
+  data.periods=[...observed.values()];
   return data;
 }
 export function referenceName(data:IndustrialData,collection:CatalogCollection,id:string){return data[collection].find(r=>r.id===id)?.name??(id||'Não definido');}
@@ -128,8 +142,8 @@ export function appendEvent(order:Order,type:ProductionEventType,detail:string,t
   return {...order,history:[...history,{id:order.id+'-EV-'+sequence,type,timestamp,detail,status:order.status}]};
 }
 /** Preserve original operational state and record the actual migration time only. */
-export function migrateProduction(data:Omit<IndustrialData,'orders'|'downtimes'>&{downtimes?:Downtime[];orders:(Omit<Order,'history'>&{history?:ProductionEvent[]})[]},timestamp=new Date().toISOString()):IndustrialData{
-  return {...data,downtimes:data.downtimes??[],entries:data.entries.map(e=>({...e,scrapCategory:e.scrap>0?(e.scrapCategory??SCRAP_CATEGORIES.find(c=>normalizeSearch(c)===normalizeSearch(e.reason??''))??'Não classificado'):''})),orders:data.orders.map(o=>{
+export function migrateProduction(data:Omit<IndustrialData,'orders'|'downtimes'|'periods'>&{periods?:ProductionPeriod[];downtimes?:Downtime[];orders:(Omit<Order,'history'>&{history?:ProductionEvent[]})[]},timestamp=new Date().toISOString()):IndustrialData{
+  return {...data,periods:data.periods??[],downtimes:data.downtimes??[],entries:data.entries.map(e=>({...e,scrapCategory:e.scrap>0?(e.scrapCategory??SCRAP_CATEGORIES.find(c=>normalizeSearch(c)===normalizeSearch(e.reason??''))??'Não classificado'):''})),orders:data.orders.map(o=>{
     const normalized:Order={...o,history:o.history??[]};
     return normalized.history.length?normalized:appendEvent(normalized,'Importada','Estado anterior preservado: '+o.status+'. Não há horários históricos nesta versão.',timestamp);
   })};
@@ -242,6 +256,7 @@ export function validateRecord(data:IndustrialData,collection:Collection,record:
 }
 export function deletionError(data:IndustrialData,collection:Collection,id:string):string|null{
   if(collection==='machines'&&data.downtimes.some(d=>d.machineId===id))return 'Esta máquina possui paradas registradas.';
+  if(collection==='machines'&&data.periods.some(p=>p.machineId===id))return 'Esta máquina possui períodos de produção apurados.';
   if(collection==='machines'&&(data.orders.some(o=>o.machineId===id)||data.maintenance.some(m=>m.machineId===id)))return 'Esta máquina possui ordens ou manutenções vinculadas.';
   if(collection==='orders'){
     const o=data.orders.find(o=>o.id===id);
@@ -317,4 +332,60 @@ export function qualityBreakdown(entries:Entry[]){
   for(const e of entries)if(e.scrap>0){const c=e.scrapCategory||'Não classificado';counts.set(c,(counts.get(c)??0)+e.scrap);}
   const total=totals(entries).scrap;let cumulative=0;
   return [...counts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')).map(([category,count])=>({category,count,share:count/total*100,cumulative:(cumulative+=count)/total*100}));
+}
+
+/** A shift date always identifies the calendar date on which that shift starts. */
+export function shiftWindow(date:string,shift:Shift):{startAt:string;endAt:string}|null{
+  if(!validDate(date)||!SHIFTS.includes(shift))return null;
+  const starts=['06:00','14:00','22:00'],ends=['14:00','22:00','06:00'],i=SHIFTS.indexOf(shift);
+  const start=new Date(date+'T'+starts[i]+':00');
+  const end=new Date((i===2?day(1,start):date)+'T'+ends[i]+':00');
+  if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start)return null;
+  return {startAt:start.toISOString(),endAt:end.toISOString()};
+}
+export function periodId(machineId:string,date:string,shift:Shift){return machineId+'|'+date+'|'+shift;}
+export function validatePeriod(data:IndustrialData,p:ProductionPeriod,now=Date.now()):string|null{
+  if(!data.machines.some(m=>m.id===p.machineId))return 'Selecione uma máquina existente.';
+  const window=shiftWindow(p.date,p.shift),start=Date.parse(p.startAt),end=Date.parse(p.endAt);
+  if(!window||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return 'Informe um período válido.';
+  if(start<Date.parse(window.startAt)||end>Date.parse(window.endAt))return 'O intervalo planejado deve estar dentro do turno selecionado.';
+  if(Date.parse(window.endAt)>now)return 'Só é possível apurar um turno já encerrado.';
+  if(!Number.isFinite(p.idealRate)||p.idealRate<=0)return 'Informe uma capacidade ideal positiva.';
+  if(p.id!==periodId(p.machineId,p.date,p.shift))return 'Identificador de período inválido.';
+  if(data.periods.some(q=>q.id!==p.id&&q.machineId===p.machineId&&Date.parse(q.startAt)<end&&Date.parse(q.endAt)>start))return 'Já existe um período sobreposto nesta máquina.';
+  return null;
+}
+type Interval={start:number;end:number};
+/** Union of clipped downtime intervals avoids counting the same minute twice. */
+export function unionMinutes(intervals:Interval[]):number{
+  const sorted=intervals.filter(i=>Number.isFinite(i.start)&&Number.isFinite(i.end)&&i.end>i.start).sort((a,b)=>a.start-b.start);
+  if(!sorted.length)return 0;
+  let total=0,{start,end}=sorted[0];
+  for(const i of sorted.slice(1)){if(i.start>end){total+=end-start;start=i.start;end=i.end;}else{end=Math.max(end,i.end);}}
+  return (total+end-start)/60000;
+}
+export function periodMetrics(data:IndustrialData,p:ProductionPeriod,now=Date.now()){
+  const start=Date.parse(p.startAt),end=Date.parse(p.endAt),planned=(end-start)/60000;
+  const machineOrders=new Set(data.orders.filter(o=>o.machineId===p.machineId).map(o=>o.id));
+  const output=totals(data.entries.filter(e=>machineOrders.has(e.orderId)&&e.date===p.date&&e.shift===p.shift));
+  const related=data.downtimes.filter(d=>d.machineId===p.machineId&&Date.parse(d.startedAt)<end&&Date.parse(d.endedAt??new Date(now).toISOString())>start);
+  const downtime=unionMinutes(related.map(d=>({start:Math.max(start,Date.parse(d.startedAt)),end:Math.min(end,Date.parse(d.endedAt??new Date(now).toISOString()))})));
+  const runtime=Math.max(0,planned-downtime),idealTotal=output.produced*60/p.idealRate,idealGood=output.good*60/p.idealRate;
+  const availability=planned>0?runtime/planned*100:null;
+  const performance=runtime>0?idealTotal/runtime*100:null;
+  const failures=data.downtimes.filter(d=>d.machineId===p.machineId&&['Falha mecânica','Falha elétrica'].includes(d.reason)&&d.kind==='Não planejada'&&Date.parse(d.startedAt)>=start&&Date.parse(d.startedAt)<end);
+  const repairs=failures.filter(d=>d.endedAt&&Date.parse(d.endedAt)>=Date.parse(d.startedAt)).map(d=>(Date.parse(d.endedAt!)-Date.parse(d.startedAt))/60000);
+  const invalid=validatePeriod(data,p,now);
+  const issue=invalid??(related.some(d=>!d.endedAt)?'Parada em aberto no intervalo.':idealTotal>runtime+1e-8?'Produção acima da capacidade ideal do intervalo. Revise os dados.':null);
+  // Zero pieces with confirmed coverage yields zero OEE, even if quality is undefined.
+  const oee=issue?null:idealGood/planned*100;
+  return {period:p,...output,planned,downtime,runtime,idealTotal,idealGood,availability,performance,oee,issue,failureCount:failures.length,repairCount:repairs.length,repairMinutes:repairs.reduce((a,b)=>a+b,0),mtbf:failures.length?runtime/failures.length:null,mttr:repairs.length?repairs.reduce((a,b)=>a+b,0)/repairs.length:null};
+}
+export type PeriodMetrics=ReturnType<typeof periodMetrics>;
+/** Time-weighted rollup, not an average of percentages or heterogeneous piece counts. */
+export function summarizePeriods(rows:PeriodMetrics[]){
+  const valid=rows.filter(r=>r.oee!==null);
+  const sum=(key:'planned'|'downtime'|'runtime'|'idealTotal'|'idealGood'|'produced'|'good'|'scrap'|'failureCount'|'repairCount'|'repairMinutes')=>valid.reduce((n,r)=>n+r[key],0);
+  const planned=sum('planned'),runtime=sum('runtime'),idealTotal=sum('idealTotal'),idealGood=sum('idealGood'),failures=sum('failureCount'),repairs=sum('repairCount');
+  return {count:valid.length,excluded:rows.length-valid.length,planned,runtime,downtime:sum('downtime'),produced:sum('produced'),good:sum('good'),scrap:sum('scrap'),availability:planned?runtime/planned*100:null,performance:runtime?idealTotal/runtime*100:null,quality:idealTotal?idealGood/idealTotal*100:null,oee:planned?idealGood/planned*100:null,failures,repairs,mtbf:failures?runtime/failures:null,mttr:repairs?sum('repairMinutes')/repairs:null};
 }

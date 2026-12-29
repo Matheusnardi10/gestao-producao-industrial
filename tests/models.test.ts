@@ -293,3 +293,76 @@ test('refugo novo exige categoria e preserva cálculo de qualidade',()=>{
  assert.deepEqual(rows.map(r=>[r.count,r.share,r.cumulative]),[[8,80,80],[2,20,100]]);
  assert.deepEqual(qualityBreakdown([]),[]);
 });
+
+import { shiftWindow,periodId,validatePeriod,periodMetrics,summarizePeriods,unionMinutes,type ProductionPeriod,type Downtime } from '../src/app/models.ts';
+const periodDate=day(-2);
+const window6=shiftWindow(periodDate,'1º turno')!;
+const period6:ProductionPeriod={id:periodId('M-001',periodDate,'1º turno'),machineId:'M-001',date:periodDate,shift:'1º turno',...window6,idealRate:60,confirmedAt:new Date().toISOString()};
+const at6=(minute:number)=>new Date(Date.parse(window6.startAt)+minute*60000).toISOString();
+const stop6=(id:string,start:number,end:number|null,reason:Downtime['reason']='Falha mecânica'):Downtime=>({id,machineId:'M-001',orderId:null,reason,kind:'Não planejada',description:'Teste',startedAt:at6(start),endedAt:end===null?null:at6(end)});
+function fixture6(good=360,scrap=60){
+ const s=makeSeed(),entry={...s.entries[0],date:periodDate,shift:'1º turno',orderId:'OP-1001',good,scrap};
+ return {...s,periods:[period6],entries:[entry],downtimes:[stop6('PD-1',60,120)]};
+}
+test('OEE conhecido: 480min planejados, 60 de parada, 420 peças a 60/h, 360 boas',()=>{
+ const r=periodMetrics(fixture6(),period6);
+ assert.equal(r.planned,480);assert.equal(r.downtime,60);assert.equal(r.runtime,420);
+ assert.equal(r.availability,87.5);assert.equal(r.performance,100);assert.equal(r.quality,360/420*100);
+ assert.equal(r.oee,75);assert.equal(r.mtbf,420);assert.equal(r.mttr,60);
+});
+test('recorta paradas na janela e une intervalos sobrepostos sem duplicar perdas',()=>{
+ const d=fixture6(100,0);d.downtimes=[stop6('1',-20,30),stop6('2',20,60),stop6('3',470,520),stop6('4',-100,-20),{...stop6('5',10,80),machineId:'M-002'}];
+ const r=periodMetrics(d,period6);
+ assert.equal(r.downtime,70);assert.equal(r.runtime,410);assert.equal(r.failureCount,2);
+ assert.equal(unionMinutes([{start:0,end:60000},{start:30000,end:120000}]),2);
+});
+test('terceiro turno cruza meia-noite e usa a data de início',()=>{
+ const w=shiftWindow('2026-12-31','3º turno')!;
+ assert.equal(day(0,new Date(w.startAt)),'2026-12-31');assert.equal(day(0,new Date(w.endAt)),'2027-01-01');
+ assert.equal(new Date(w.startAt).getHours(),22);assert.equal(new Date(w.endAt).getHours(),6);
+});
+test('valida janela, turno já encerrado, capacidade ideal e identificador',()=>{
+ const d=fixture6();
+ assert.equal(validatePeriod(d,period6),null);
+ assert.ok(validatePeriod(d,{...period6,startAt:at6(-1)}));
+ assert.ok(validatePeriod(d,{...period6,endAt:at6(481)}));
+ assert.ok(validatePeriod(d,{...period6,idealRate:0}));
+ assert.ok(validatePeriod(d,{...period6,id:'errado'}));
+ assert.ok(validatePeriod(d,period6,Date.parse(period6.endAt)-1));
+});
+test('apontamentos de outros turnos, datas e máquinas não entram no cálculo',()=>{
+ const d=fixture6(),e=d.entries[0];d.entries.push({...e,id:'X1',shift:'2º turno'},{...e,id:'X2',date:day(-1)},{...e,id:'X3',orderId:'OP-1002'});
+ assert.equal(periodMetrics(d,period6).produced,420);
+});
+test('capacidade excedida ou parada aberta torna OEE indisponível, sem limitar a 100%',()=>{
+ const d=fixture6(500,0);let r=periodMetrics(d,period6);assert.ok(r.performance!>100);assert.equal(r.oee,null);assert.match(r.issue!,/capacidade/);
+ d.entries=[];d.downtimes=[stop6('X',60,null)];r=periodMetrics(d,period6);assert.equal(r.oee,null);assert.match(r.issue!,/aberto/);
+});
+test('turno confirmado sem produção tem OEE zero; ausência de turnos não tem OEE',()=>{
+ const d=fixture6(0,0),r=periodMetrics(d,period6);assert.equal(r.oee,0);assert.equal(r.quality,null);assert.equal(r.performance,0);
+ assert.equal(summarizePeriods([]).oee,null);
+});
+test('turno integralmente parado: zero OEE sem divisão por zero',()=>{
+ const d=fixture6(0,0);d.downtimes=[stop6('X',0,480)];const r=periodMetrics(d,period6);
+ assert.equal(r.runtime,0);assert.equal(r.availability,0);assert.equal(r.performance,null);assert.equal(r.oee,0);
+});
+test('consolidação pondera tempo ideal e exclui inconsistências',()=>{
+ const r1=periodMetrics(fixture6(),period6);
+ const p2={...period6,idealRate:120,endAt:at6(240)};
+ const d2=fixture6(180,20);d2.periods=[p2];d2.downtimes=[];
+ const r2=periodMetrics(d2,p2);
+ const bad=periodMetrics(fixture6(1000,0),period6);
+ const s=summarizePeriods([r1,r2,bad]);
+ assert.equal(s.count,2);assert.equal(s.excluded,1);assert.equal(s.planned,720);
+ assert.equal(s.oee,450/720*100);
+ assert.ok(Math.abs(s.availability!*s.performance!*s.quality!/10000-s.oee!)<1e-9);
+});
+test('migração de v5 não inventa períodos planejados e mantém paradas e produção',()=>{
+ const {periods,...old}=makeSeed();const d=migrateProduction(old);
+ assert.deepEqual(d.periods,[]);assert.deepEqual(d.downtimes,old.downtimes);assert.deepEqual(d.entries,old.entries);
+ assert.ok(makeSeed().periods.length>0);
+});
+test('MTBF e MTTR sem falhas são indisponíveis, setup não conta como falha',()=>{
+ const d=fixture6(100,0);d.downtimes=[stop6('1',60,120,'Setup / troca de ferramenta')];const r=periodMetrics(d,period6);
+ assert.equal(r.failureCount,0);assert.equal(r.mtbf,null);assert.equal(r.mttr,null);
+});

@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { DataService } from './data.service';
-import { day, totals, progress, referenceName, orderDeadline, maintenanceOverdue, machineAvailability } from './models';
+import { day, totals, progress, referenceName, orderDeadline, maintenanceOverdue, machineAvailability, periodMetrics, summarizePeriods } from './models';
 import { ICONS } from './icons';
 @Component({imports:[DecimalPipe,RouterLink,ICONS],template:`
 <section class="page-heading"><div><p class="eyebrow">ACOMPANHAMENTO OPERACIONAL</p><h1>Visão geral</h1><p>Acompanhe a produção e a situação dos equipamentos.</p></div><label class="period"><lucide-icon name="calendar-days" [size]="18"/><select aria-label="Período dos indicadores" [value]="period()" (change)="period.set(+$any($event.target).value)"><option value="7">Últimos 7 dias</option><option value="1">Hoje</option><option value="30">Últimos 30 dias</option></select></label></section>
@@ -21,7 +21,7 @@ import { ICONS } from './icons';
     <a class="attention-item" routerLink="/manutencao" [queryParams]="{prazo:'atraso'}"><span class="tile amber"><lucide-icon name="wrench" [size]="19"/></span><div><span>Manutenções atrasadas</span><strong>{{lateMaintenance()}}</strong></div><lucide-icon name="chevron-right" [size]="18"/></a>
   </div>
 </section>
-<div class="dashboard-shortcuts"><a class="attention-item" routerLink="/paradas"><span class="tile red"><lucide-icon name="clock-3" [size]="19"/></span><div><span>Paradas abertas</span><strong>{{openStops()}}</strong></div><lucide-icon name="chevron-right" [size]="18"/></a><a class="attention-item" routerLink="/qualidade"><span class="tile green"><lucide-icon name="package-check" [size]="19"/></span><div><span>Análise de qualidade</span><strong class="shortcut-label">Ver refugos</strong></div><lucide-icon name="chevron-right" [size]="18"/></a></div>
+<div class="dashboard-shortcuts"><a class="attention-item" routerLink="/paradas"><span class="tile red"><lucide-icon name="clock-3" [size]="19"/></span><div><span>Paradas abertas</span><strong>{{openStops()}}</strong></div><lucide-icon name="chevron-right" [size]="18"/></a><a class="attention-item" routerLink="/qualidade"><span class="tile green"><lucide-icon name="package-check" [size]="19"/></span><div><span>Análise de qualidade</span><strong class="shortcut-label">Ver refugos</strong></div><lucide-icon name="chevron-right" [size]="18"/></a><a class="attention-item" routerLink="/indicadores"><span class="tile blue"><lucide-icon name="trending-up" [size]="19"/></span><div><span>OEE apurado</span><strong>{{oee()===null?'—':(oee()|number:'1.1-1')+'%'}}</strong></div><lucide-icon name="chevron-right" [size]="18"/></a></div>
 <div class="dashboard-grid">
   <article class="panel chart-panel"><div class="panel-header"><div><h2>Produção por dia</h2><p>Total apontado no período</p></div><div class="legend"><span><i class="good-key"></i> Aprovadas</span><span><i class="scrap-key"></i> Refugos</span></div></div>
     <div class="chart-scroll"><div class="chart" role="group" aria-label="Gráfico de peças aprovadas e refugos por dia"><div class="axis">@for(tick of ticks(); track $index){<span>{{tick|number:'1.0-0'}}</span>}</div><div class="plot" [style.min-width.px]="days().length*40"><div class="gridlines"><i></i><i></i><i></i><i></i><i></i></div><div class="bars">@for(d of days();track d.date){<div class="bar-group"><div class="bar-track" tabindex="0" [attr.aria-label]="d.date + ': '+d.good+' aprovadas, '+d.scrap+' refugos'" [title]="d.date + ' • '+d.good+' aprovadas • '+d.scrap+' refugos'"><div class="bar-stack" [style.height.%]="(d.good+d.scrap)/max()*100"><div class="bar-scrap" [style.flex-grow]="d.scrap"></div><div class="bar-good" [style.flex-grow]="d.good"></div></div></div><span>{{d.label}}</span></div>}</div></div></div></div>
@@ -38,9 +38,10 @@ import { ICONS } from './icons';
     <div class="maintenance-list">@for(m of pending();track m.id){<div class="maintenance-line"><span class="tile amber"><lucide-icon name="wrench" [size]="18"/></span><div><a class="record-link" [routerLink]="['/maquinas',m.machineId]">{{machineName(m.machineId)}}</a><small>{{m.type}} · {{m.date.split('-').reverse().join('/')}}</small></div><span class="badge" [class.warning]="m.status==='Em execução'" [class.neutral]="m.status==='Agendada'">{{m.status}}</span></div>}@empty{<p class="empty">Nenhuma manutenção pendente.</p>}</div>
   </article>
 </div>
-<div class="info-note"><lucide-icon name="circle-alert" [size]="17"/> Os indicadores são calculados a partir dos apontamentos fictícios. O OEE completo será implementado quando houver dados de tempo de produção e paradas.</div>
+<div class="info-note"><lucide-icon name="circle-alert" [size]="17"/> Os indicadores são calculados a partir dos apontamentos fictícios. O OEE considera apenas turnos apurados e válidos no período; consulte Indicadores para verificar a cobertura.</div>
 `})
 export class DashboardComponent {
+  oee=computed(()=>summarizePeriods(this.data().periods.filter(p=>p.date>=day(1-this.period())&&p.date<=day()).map(p=>periodMetrics(this.data(),p))).oee);
   openStops=computed(()=>this.data().downtimes.filter(d=>!d.endedAt).length);
   private store=inject(DataService);
   data=this.store.data;

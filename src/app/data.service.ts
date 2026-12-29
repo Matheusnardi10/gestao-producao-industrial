@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
-import { Collection, IndustrialData, RecordData, Order, Entry, OrderAction, makeSeed, migrateLegacy, migrateProduction, validateRecord, deletionError, transitionOrder, appendEvent, NewDowntime, startDowntime, endDowntime } from './models';
-const KEY='industrial-demo-v5';
+import { Collection, IndustrialData, RecordData, Order, Entry, OrderAction, makeSeed, migrateLegacy, migrateProduction, validateRecord, deletionError, transitionOrder, appendEvent, NewDowntime, startDowntime, endDowntime, ProductionPeriod, validatePeriod } from './models';
+const KEY='industrial-demo-v6';
 const PREVIOUS_KEY='industrial-demo-v3';
 const LEGACY_KEY='industrial-demo-v1';
 @Injectable({providedIn:'root'})
@@ -9,7 +9,7 @@ export class DataService {
   readonly data = this.state.asReadonly();
   private load():IndustrialData {
     try{
-      for(const key of [KEY,'industrial-demo-v4',PREVIOUS_KEY]){
+      for(const key of [KEY,'industrial-demo-v5','industrial-demo-v4',PREVIOUS_KEY]){
         const raw=localStorage.getItem(key);if(!raw)continue;
         const parsed=JSON.parse(raw);
         if(['machines','orders','entries','maintenance','sectors','products','operators'].every(k=>Array.isArray(parsed[k]))){
@@ -70,6 +70,12 @@ export class DataService {
   }
   startStop(input:NewDowntime):string|null{const result=startDowntime(this.data(),input);if(!result.error)this.persist(result.data);return result.error;}
   endStop(id:string):string|null{const result=endDowntime(this.data(),id);if(!result.error)this.persist(result.data);return result.error;}
+  savePeriod(period:ProductionPeriod):string|null{
+    const data=this.data(),error=validatePeriod(data,period);if(error)return error;
+    if(data.periods.some(p=>p.id===period.id))return 'Já existe uma apuração para esta máquina, data e turno. Remova-a para corrigir os parâmetros.';
+    this.persist({...data,periods:[period,...data.periods]});return null;
+  }
+  removePeriod(id:string){this.persist({...this.data(),periods:this.data().periods.filter(p=>p.id!==id)});}
   nextId(collection:Collection):string{
     const prefix={machines:'M',orders:'OP',entries:'AP',maintenance:'MT',sectors:'ST',products:'PR',operators:'OPR'}[collection];
     const start=collection==='orders'||collection==='entries'?1000:0;
