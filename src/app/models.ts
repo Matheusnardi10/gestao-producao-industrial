@@ -1,19 +1,25 @@
 export type MachineStatus = 'Operando' | 'Parada' | 'Manutenção';
 export type OrderStatus = 'Planejada' | 'Em produção' | 'Pausada' | 'Concluída' | 'Cancelada';
 export type OrderAction = 'start'|'pause'|'resume'|'finish'|'cancel';
-export type ProductionEventType = 'Criada'|'Importada'|'Iniciada'|'Pausada'|'Retomada'|'Concluída'|'Cancelada'|'Ordem editada'|'Apontamento registrado'|'Apontamento editado'|'Apontamento excluído';
+export type ProductionEventType = 'Criada'|'Importada'|'Iniciada'|'Pausada'|'Retomada'|'Concluída'|'Cancelada'|'Ordem editada'|'Apontamento registrado'|'Apontamento editado'|'Apontamento excluído'|'Parada encerrada';
 export interface ProductionEvent {id:string; type:ProductionEventType; timestamp:string; detail:string; status:OrderStatus}
 export type MaintenanceStatus = 'Agendada' | 'Em execução' | 'Concluída';
 export interface Machine { id: string; name: string; sectorId: string; status: MachineStatus; capacity: number }
 export interface Order { id: string; productId: string; machineId: string; target: number; due: string; priority: 'Normal'|'Alta'|'Urgente'; status: OrderStatus; history:ProductionEvent[] }
-export interface Entry { id: string; orderId: string; date: string; shift: string; operatorId: string; good: number; scrap: number; reason: string }
+export interface Entry { id: string; orderId: string; date: string; shift: string; operatorId: string; good: number; scrap: number; reason: string; scrapCategory?: ScrapCategory | '' }
 export interface Maintenance { id: string; machineId: string; type: 'Preventiva'|'Corretiva'; date: string; responsible: string; description: string; status: MaintenanceStatus }
 export type CatalogStatus = 'Ativo'|'Inativo';
 export interface Sector {id:string; name:string; description:string; status:CatalogStatus}
 export interface Product {id:string; code:string; name:string; description:string; status:CatalogStatus}
 export interface Operator {id:string; registration:string; name:string; sectorId:string; status:CatalogStatus}
-export interface IndustrialData { machines: Machine[]; orders: Order[]; entries: Entry[]; maintenance: Maintenance[]; sectors:Sector[]; products:Product[]; operators:Operator[] }
-export type Collection = keyof IndustrialData;
+export const SCRAP_CATEGORIES = ['Desvio dimensional','Acabamento irregular','Trinca / deformação','Defeito de material','Montagem incorreta','Outros'] as const;
+export type ScrapCategory = typeof SCRAP_CATEGORIES[number] | 'Não classificado';
+export const STOP_REASONS = ['Falha mecânica','Falha elétrica','Setup / troca de ferramenta','Falta de material','Manutenção planejada','Outros'] as const;
+export type StopReason = typeof STOP_REASONS[number];
+export type StopKind = 'Planejada'|'Não planejada';
+export interface Downtime {id:string;machineId:string;orderId:string|null;reason:StopReason;kind:StopKind;description:string;startedAt:string;endedAt:string|null}
+export interface IndustrialData { downtimes: Downtime[]; machines: Machine[]; orders: Order[]; entries: Entry[]; maintenance: Maintenance[]; sectors:Sector[]; products:Product[]; operators:Operator[] }
+export type Collection = Exclude<keyof IndustrialData,'downtimes'>;
 export type CatalogCollection = 'sectors'|'products'|'operators';
 export type RecordData = Machine | Order | Entry | Maintenance | Sector | Product | Operator;
 type LegacyMachine=Omit<Machine,'sectorId'>&{sector:string};
@@ -97,6 +103,9 @@ export function makeSeed():IndustrialData {
   const descriptions:Record<string,string>={'Usinagem':'Tornos CNC e centros de usinagem','Estamparia':'Prensas e conformação de peças','Acabamento':'Retífica e acabamento final'};
   data.sectors=data.sectors.map(s=>({...s,description:descriptions[s.name]??''}));
   data.operators=data.operators.map(o=>({...o,sectorId:data.sectors.find(s=>s.name===(o.name==='Bruno Alves'?'Estamparia':'Usinagem'))?.id??''}));
+  const sampleStart=new Date(day(-1)+'T09:00:00');
+  data.downtimes=[{id:'PD-001',machineId:'M-001',orderId:null,reason:'Setup / troca de ferramenta',kind:'Planejada',description:'Troca de ferramenta (exemplo).',startedAt:sampleStart.toISOString(),endedAt:new Date(sampleStart.getTime()+25*60000).toISOString()},
+    {id:'PD-002',machineId:'M-004',orderId:null,reason:'Falha elétrica',kind:'Não planejada',description:'Revisão do sensor (exemplo).',startedAt:sampleStart.toISOString(),endedAt:new Date(sampleStart.getTime()+40*60000).toISOString()}];
   return data;
 }
 export function referenceName(data:IndustrialData,collection:CatalogCollection,id:string){return data[collection].find(r=>r.id===id)?.name??(id||'Não definido');}
@@ -119,8 +128,8 @@ export function appendEvent(order:Order,type:ProductionEventType,detail:string,t
   return {...order,history:[...history,{id:order.id+'-EV-'+sequence,type,timestamp,detail,status:order.status}]};
 }
 /** Preserve original operational state and record the actual migration time only. */
-export function migrateProduction(data:Omit<IndustrialData,'orders'>&{orders:(Omit<Order,'history'>&{history?:ProductionEvent[]})[]},timestamp=new Date().toISOString()):IndustrialData{
-  return {...data,orders:data.orders.map(o=>{
+export function migrateProduction(data:Omit<IndustrialData,'orders'|'downtimes'>&{downtimes?:Downtime[];orders:(Omit<Order,'history'>&{history?:ProductionEvent[]})[]},timestamp=new Date().toISOString()):IndustrialData{
+  return {...data,downtimes:data.downtimes??[],entries:data.entries.map(e=>({...e,scrapCategory:e.scrap>0?(e.scrapCategory??SCRAP_CATEGORIES.find(c=>normalizeSearch(c)===normalizeSearch(e.reason??''))??'Não classificado'):''})),orders:data.orders.map(o=>{
     const normalized:Order={...o,history:o.history??[]};
     return normalized.history.length?normalized:appendEvent(normalized,'Importada','Estado anterior preservado: '+o.status+'. Não há horários históricos nesta versão.',timestamp);
   })};
@@ -129,7 +138,7 @@ export function isOpen(status:OrderStatus){return status!=='Concluída'&&status!
 export function activeOrdersFor(data:IndustrialData,machineId:string){return data.orders.filter(o=>o.machineId===machineId&&o.status==='Em produção');}
 export function machineAvailability(data:IndustrialData,machineId:string,ignoreOrderId=''):'Disponível'|'Em uso'|'Indisponível'{
   const m=data.machines.find(m=>m.id===machineId);
-  if(!m||m.status!=='Operando'||data.maintenance.some(x=>x.machineId===machineId&&x.status==='Em execução'))return 'Indisponível';
+  if(!m||m.status!=='Operando'||data.downtimes.some(x=>x.machineId===machineId&&!x.endedAt)||data.maintenance.some(x=>x.machineId===machineId&&x.status==='Em execução'))return 'Indisponível';
   if(activeOrdersFor(data,machineId).some(o=>o.id!==ignoreOrderId))return 'Em uso';
   return 'Disponível';
 }
@@ -168,6 +177,7 @@ export function entryError(data:IndustrialData,e:Entry,previous?:Entry,today=day
   if(machineAvailability(data,order.machineId,order.id)!=='Disponível')return 'Resolva a indisponibilidade ou o conflito da máquina antes de apontar produção.';
   if(!Number.isSafeInteger(e.good)||!Number.isSafeInteger(e.scrap)||e.good<0||e.scrap<0||e.good+e.scrap<=0)return 'Informe quantidades inteiras não negativas e pelo menos uma peça.';
   if(e.scrap>0&&!e.reason.trim())return 'Informe o motivo do refugo.';
+  if(e.scrap>0&&!SCRAP_CATEGORIES.some(c=>c===e.scrapCategory))return 'Selecione a classificação do refugo.';
   if(!validDate(e.date)||e.date>today)return 'Informe uma data válida, não futura.';
   const started=order.history.find(h=>h.type==='Iniciada');
   if(started&&e.date<day(0,new Date(started.timestamp)))return 'A data do apontamento é anterior ao início da ordem.';
@@ -231,6 +241,7 @@ export function validateRecord(data:IndustrialData,collection:Collection,record:
   }
 }
 export function deletionError(data:IndustrialData,collection:Collection,id:string):string|null{
+  if(collection==='machines'&&data.downtimes.some(d=>d.machineId===id))return 'Esta máquina possui paradas registradas.';
   if(collection==='machines'&&(data.orders.some(o=>o.machineId===id)||data.maintenance.some(m=>m.machineId===id)))return 'Esta máquina possui ordens ou manutenções vinculadas.';
   if(collection==='orders'){
     const o=data.orders.find(o=>o.id===id);
@@ -270,4 +281,40 @@ export function csvText(headers:string[],rows:(string|number)[][]):string {
     return '"'+value.replace(/"/g,'""')+'"';
   };
   return '\uFEFF'+[headers,...rows].map(row=>row.map(cell).join(';')).join('\r\n');
+}
+
+export type NewDowntime=Pick<Downtime,'machineId'|'reason'|'kind'|'description'>;
+export function startDowntime(data:IndustrialData,input:NewDowntime,timestamp=new Date().toISOString()):{data:IndustrialData;error:string|null}{
+  const fail=(error:string)=>({data,error});
+  if(!data.machines.some(m=>m.id===input.machineId))return fail('Selecione uma máquina existente.');
+  if(!STOP_REASONS.includes(input.reason)||!['Planejada','Não planejada'].includes(input.kind)||!input.description.trim())return fail('Informe a classificação e a descrição da parada.');
+  if(!Number.isFinite(Date.parse(timestamp)))return fail('Horário inválido.');
+  const machineStops=data.downtimes.filter(d=>d.machineId===input.machineId);
+  if(machineStops.some(d=>!d.endedAt))return fail('Já existe uma parada aberta nesta máquina.');
+  if(machineStops.some(d=>Date.parse(d.endedAt!)>Date.parse(timestamp)))return fail('Horário anterior ao encerramento de uma parada.');
+  const active=activeOrdersFor(data,input.machineId);
+  if(active.length>1)return fail('Resolva o conflito entre ordens ativas antes de registrar a parada.');
+  const id='PD-'+String(Math.max(0,...data.downtimes.map(d=>Number(d.id.split('-')[1])||0))+1).padStart(3,'0');
+  let next=data;
+  if(active.length){
+    const result=transitionOrder(data,active[0].id,'pause',id+' · '+input.reason+' — '+input.description.trim(),timestamp);
+    if(result.error)return result;
+    next=result.data;
+  }
+  const record:Downtime={...input,description:input.description.trim(),id,orderId:active[0]?.id??null,startedAt:timestamp,endedAt:null};
+  return {data:{...next,downtimes:[record,...next.downtimes]},error:null};
+}
+export function endDowntime(data:IndustrialData,id:string,timestamp=new Date().toISOString()):{data:IndustrialData;error:string|null}{
+  const record=data.downtimes.find(d=>d.id===id);
+  if(!record||record.endedAt)return {data,error:'Parada não encontrada ou já encerrada.'};
+  if(!Number.isFinite(Date.parse(timestamp))||Date.parse(timestamp)<Date.parse(record.startedAt))return {data,error:'Horário de encerramento inválido.'};
+  return {data:{...data,downtimes:data.downtimes.map(d=>d.id===id?{...d,endedAt:timestamp}:d),orders:data.orders.map(o=>o.id===record.orderId?appendEvent(o,'Parada encerrada',id+' · '+record.reason+'. Retomada não automática.',timestamp):o)},error:null};
+}
+export function downtimeSeconds(d:Downtime,now=Date.now()){return Math.max(0,Math.floor((Date.parse(d.endedAt??new Date(now).toISOString())-Date.parse(d.startedAt))/1000));}
+export function durationLabel(seconds:number){return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');}
+export function qualityBreakdown(entries:Entry[]){
+  const counts=new Map<ScrapCategory,number>();
+  for(const e of entries)if(e.scrap>0){const c=e.scrapCategory||'Não classificado';counts.set(c,(counts.get(c)??0)+e.scrap);}
+  const total=totals(entries).scrap;let cumulative=0;
+  return [...counts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR')).map(([category,count])=>({category,count,share:count/total*100,cumulative:(cumulative+=count)/total*100}));
 }

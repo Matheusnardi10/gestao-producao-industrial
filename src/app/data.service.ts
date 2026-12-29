@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
-import { Collection, IndustrialData, RecordData, Order, Entry, OrderAction, makeSeed, migrateLegacy, migrateProduction, validateRecord, deletionError, transitionOrder, appendEvent } from './models';
-const KEY='industrial-demo-v4';
+import { Collection, IndustrialData, RecordData, Order, Entry, OrderAction, makeSeed, migrateLegacy, migrateProduction, validateRecord, deletionError, transitionOrder, appendEvent, NewDowntime, startDowntime, endDowntime } from './models';
+const KEY='industrial-demo-v5';
 const PREVIOUS_KEY='industrial-demo-v3';
 const LEGACY_KEY='industrial-demo-v1';
 @Injectable({providedIn:'root'})
@@ -9,7 +9,7 @@ export class DataService {
   readonly data = this.state.asReadonly();
   private load():IndustrialData {
     try{
-      for(const key of [KEY,PREVIOUS_KEY]){
+      for(const key of [KEY,'industrial-demo-v4',PREVIOUS_KEY]){
         const raw=localStorage.getItem(key);if(!raw)continue;
         const parsed=JSON.parse(raw);
         if(['machines','orders','entries','maintenance','sectors','products','operators'].every(k=>Array.isArray(parsed[k]))){
@@ -38,6 +38,7 @@ export class DataService {
   }
   save(collection:Collection, record:RecordData):string|null{
     const data=this.data(),rows:RecordData[]=data[collection],previous=rows.find(r=>r.id===record.id);
+    if(collection==='entries'&&(record as Entry).scrap===0)record={...record,reason:'',scrapCategory:''} as Entry;
     const error=validateRecord(data,collection,record);if(error)return error;
     if(collection==='orders'){
       const o=record as Order,old=previous as Order|undefined;
@@ -67,6 +68,8 @@ export class DataService {
     if(result.error)return result.error;
     this.persist(result.data);return null;
   }
+  startStop(input:NewDowntime):string|null{const result=startDowntime(this.data(),input);if(!result.error)this.persist(result.data);return result.error;}
+  endStop(id:string):string|null{const result=endDowntime(this.data(),id);if(!result.error)this.persist(result.data);return result.error;}
   nextId(collection:Collection):string{
     const prefix={machines:'M',orders:'OP',entries:'AP',maintenance:'MT',sectors:'ST',products:'PR',operators:'OPR'}[collection];
     const start=collection==='orders'||collection==='entries'?1000:0;

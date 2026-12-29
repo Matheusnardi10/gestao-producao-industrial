@@ -1,6 +1,6 @@
 # Sistema de Gestão de Produção Industrial
 
-> **Status: em desenvolvimento ativo** — versão 0.4.0 (etapa 04).
+> **Status: em desenvolvimento ativo** — versão 0.5.0 (etapa 05).
 > Projeto de portfólio em evolução. Ainda não indicado para uso em operação industrial real.
 
 Frontend demonstrativo para acompanhamento de operações industriais. O projeto não possui nome comercial, servidor de API, banco de dados ou autenticação nesta etapa.
@@ -11,7 +11,7 @@ Frontend demonstrativo para acompanhamento de operações industriais. O projeto
 - [x] Etapa 02 — Dashboard, detalhes e experiência do usuário
 - [x] Etapa 03 — Cadastros de produtos, setores e operadores
 - [x] Etapa 04 — Regras de negócio e controle de produção
-- [ ] Etapa 05 — Controle de paradas e qualidade
+- [x] Etapa 05 — Controle de paradas e qualidade
 - [ ] Etapa 06 — Indicadores industriais e OEE
 - [ ] Etapa 07 — Backend Java / Spring Boot
 - [ ] Etapa 08 — PostgreSQL e integração frontend/backend
@@ -23,9 +23,23 @@ Frontend demonstrativo para acompanhamento de operações industriais. O projeto
 - **Visão geral:** produção, qualidade, refugo e máquinas disponíveis; gráfico diário com filtro de hoje, 7 ou 30 dias; situação das máquinas, progresso das ordens e manutenções pendentes.
 - **Máquinas:** cadastro, edição, exclusão, busca, filtro por status, setor e capacidade de peças por hora.
 - **Ordens de produção:** produto, máquina, quantidade planejada, prazo, prioridade e status; progresso calculado a partir de peças aprovadas.
-- **Apontamentos:** ordem, data, turno, operador, peças aprovadas, rejeitadas e motivo do refugo.
+- **Apontamentos:** ordem, data, turno, operador, peças aprovadas, rejeitadas, classificação e motivo do refugo.
 - **Manutenção:** intervenções preventivas/corretivas, data, responsável, descrição e status.
 - **Persistência local:** alterações no localStorage; botão para restaurar dados de exemplo. A exclusão de máquinas e ordens vinculadas é bloqueada para preservar as referências.
+
+## Novidades da etapa 5
+
+- **Paradas de máquinas:** registro de início e encerramento com data/hora local, descrição, motivo padronizado e tipo (planejada ou não planejada), duração atualizada a cada segundo e filtros de equipamento, situação e motivo.
+- Ao iniciar uma parada, a ordem ativa vinculada é pausada automaticamente. Uma parada aberta bloqueia novos apontamentos e início/retomada de ordens na máquina, mesmo que seu estado físico seja Operando.
+- Uma única parada aberta por máquina. Se houver conflito legado de várias ordens ativas, é necessário resolvê-lo antes de iniciar a parada. O fim não altera o estado físico nem retoma automaticamente a ordem; a retomada é manual.
+- Histórico de paradas preservado: não é possível apagar registros de parada nem máquinas vinculadas. Lançamentos são feitos no horário atual do dispositivo, sem lançamento retroativo nesta etapa.
+- **Qualidade:** classificação obrigatória para novos apontamentos com refugo, além do motivo textual. Análise por período, produto e máquina, contagem de peças boas/rejeitadas, taxa de qualidade e distribuição por categoria com participação e percentual acumulado (Pareto).
+- Os indicadores de paradas somam os tempos por máquina, inclusive quando diferentes máquinas param simultaneamente. Os cartões de paradas consideram máquina/motivo filtrados, independentemente do filtro de situação. Não representam horas de fábrica nem disponibilidade OEE.
+- Dashboard com atalhos de paradas abertas e análise de qualidade; os detalhes da máquina dão acesso ao histórico filtrado de paradas.
+
+### Migração para a etapa 5
+
+No mesmo navegador, perfil e endereço/porta, a versão 0.5.0 prioriza `industrial-demo-v5` e migra de `industrial-demo-v4`, `industrial-demo-v3` ou `industrial-demo-v1`. As chaves anteriores permanecem intactas. Os motivos históricos que correspondem exatamente a uma categoria (ignorando caixa e acentos) são classificados; demais registros com refugo recebem “Não classificado” e preservam o motivo original. Não são criadas paradas históricas na migração; os exemplos de parada aparecem somente ao iniciar sem dados ou restaurar os exemplos.
 
 ## Novidades da etapa 4
 
@@ -172,6 +186,8 @@ src/
     dashboard.component.ts   Indicadores e gráficos
     records.component.ts     Telas de gestão, filtros e formulários
     detail.component.ts      Detalhes e históricos vinculados
+    stops.component.ts       Controle de paradas
+    quality.component.ts     Análise de refugos e Pareto
     data.service.ts          Estado e armazenamento local
     models.ts                Tipos, migração, referências e cálculos
     icons.ts                 Ícones Lucide
@@ -198,7 +214,7 @@ Angular 20, TypeScript, roteamento Angular Router, signals e formulários Angula
 - Dados são fictícios e ficam restritos ao navegador/dispositivo; não há sincronização entre usuários nem controle de concorrência em várias abas.
 - Status físico das máquinas e manutenção são atualizados manualmente, com validações; ordens usam o fluxo de status implementado na etapa 4.
 - A interface não é um sistema de produção industrial pronto para uso empresarial.
-- Próximas etapas: controle de paradas e qualidade, implementar API Spring Boot/PostgreSQL, autenticação e permissões, relatórios, OEE e testes de integração.
+- Próximas etapas: indicadores industriais e OEE (tempo planejado e desempenho), implementar API Spring Boot/PostgreSQL, autenticação e permissões, relatórios e testes de integração.
 
 ## Publicar no GitHub
 
@@ -218,18 +234,18 @@ Para atualizar um repositório já criado, mantenha a pasta oculta `.git` do seu
 ```powershell
 git status
 git add .
-git commit -m "feat: regras e controle de producao"
+git commit -m "feat: controle de paradas e qualidade"
 git push
 ```
 
 O .gitignore exclui dependências instaladas, cache e build. Mantenha package-lock.json no repositório para reproduzir a instalação.
 
-## Validação da versão 0.4.0
+## Validação da versão 0.5.0
 
 - Compilação de produção validada com Node.js 24.
-- Testes de regras de negócio: 32 aprovados.
-- Verificação em Chromium: ciclo de criação, início, pausa, retomada, cancelamento e conclusão; conflito de máquina; bloqueios de manutenção, motivo do refugo e quantidade acima da meta; histórico persistente, restrições de registro encerrado, filtro de disponibilidade, migração e layout em 390 px.
-- Regressão no navegador dos cadastros, edição, exclusão, inativação, vínculos, filtros, CSV, manutenção e migração de versões anteriores também aprovada.
+- Testes de regras de negócio: 39 aprovados.
+- Verificação em Chromium: abertura e encerramento de parada, bloqueio e retomada manual de ordem, classificação obrigatória de refugo, atualização e filtros de qualidade, persistência, migração e layout em 390 px.
+- Os testes automatizados de regras de negócio da etapa 04 continuam passando.
 - O teste de navegador foi executado no ambiente de desenvolvimento do projeto. A suíte entregue em `tests/` é a de regras de negócio; não requer navegador.
 - O npm pode emitir avisos de depreciação de dependências transitivas e do pacote de ícones. A compilação não apresentou erros. Uma atualização e auditoria de dependências deve preceder a publicação em produção.
 

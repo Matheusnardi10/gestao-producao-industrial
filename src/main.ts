@@ -8,6 +8,8 @@ import { AppComponent } from './app/app.component';
 import { DashboardComponent } from './app/dashboard.component';
 import { RecordsComponent } from './app/records.component';
 import { DetailComponent } from './app/detail.component';
+import { StopsComponent } from './app/stops.component';
+import { QualityComponent } from './app/quality.component';
 registerLocaleData(localePt);
 bootstrapApplication(AppComponent,{providers:[{provide:LOCALE_ID,useValue:'pt-BR'},importProvidersFrom(ICON_PROVIDERS),provideZonelessChangeDetection(),provideRouter([
   {path:'',component:DashboardComponent,title:'Visão geral | Gestão de Produção'},
@@ -16,6 +18,8 @@ bootstrapApplication(AppComponent,{providers:[{provide:LOCALE_ID,useValue:'pt-BR
   {path:'maquinas',component:RecordsComponent,data:{section:'machines'},title:'Máquinas | Gestão de Produção'},
   {path:'ordens',component:RecordsComponent,data:{section:'orders'},title:'Ordens de produção | Gestão de Produção'},
   {path:'apontamentos',component:RecordsComponent,data:{section:'entries'},title:'Apontamentos | Gestão de Produção'},
+  {path:'paradas',component:StopsComponent,title:'Paradas | Gestão de Produção'},
+  {path:'qualidade',component:QualityComponent,title:'Qualidade | Gestão de Produção'},
   {path:'manutencao',component:RecordsComponent,data:{section:'maintenance'},title:'Manutenção | Gestão de Produção'},
   {path:'setores',component:RecordsComponent,data:{section:'sectors'},title:'Setores | Gestão de Produção'},
   {path:'produtos',component:RecordsComponent,data:{section:'products'},title:'Produtos | Gestão de Produção'},

@@ -130,7 +130,7 @@ const fixture=()=>{
  const data=makeSeed(),machine=data.machines.find(m=>m.id==='M-006')!,product=data.products[0],operator=data.operators[0];
  const order:Order={id:'OP-9999',productId:product.id,machineId:machine.id,target:100,due:day(1),status:'Planejada',priority:'Normal',history:[]};
  data.orders.push(order);
- const entry:Entry={id:'AP-9999',orderId:order.id,operatorId:operator.id,date:day(),shift:'1º turno',good:30,scrap:2,reason:'Teste'};
+ const entry:Entry={id:'AP-9999',orderId:order.id,operatorId:operator.id,date:day(),shift:'1º turno',good:30,scrap:2,reason:'Teste',scrapCategory:'Outros'};
  return {data,order,entry,machine};
 };
 test('máquina disponível, ocupada e indisponível são distinguidas',()=>{
@@ -231,4 +231,65 @@ test('migração de ordens não inventa horários anteriores e é idempotente',(
  for(const o of actual.orders){assert.equal(o.history.length,1);assert.equal(o.history[0].type,'Importada');assert.equal(o.history[0].timestamp,ts);}
  assert.deepEqual(migrateProduction(actual,'2027-01-01T00:00:00.000Z'),actual);
  assert.equal(appendEvent(actual.orders[0],'Ordem editada','Meta revisada',ts).history.length,2);
+});
+
+import { startDowntime, endDowntime, downtimeSeconds, durationLabel, qualityBreakdown, type NewDowntime } from '../src/app/models.ts';
+const stopInput:NewDowntime={machineId:'M-001',reason:'Falha mecânica',kind:'Não planejada',description:'Rolamento'};
+const stopStart=()=>new Date().toISOString();
+test('parada pausa ordem ativa atomicamente e impede retomada',()=>{
+ const initial=makeSeed(),snapshot=JSON.stringify(initial),timestamp=stopStart();
+ const result=startDowntime(initial,stopInput,timestamp);
+ assert.equal(result.error,null);assert.equal(JSON.stringify(initial),snapshot);
+ const d=result.data.downtimes[0],o=result.data.orders.find(o=>o.id===d.orderId)!;
+ assert.equal(d.orderId,'OP-1001');assert.equal(o.status,'Pausada');assert.match(o.history.at(-1)!.detail,/PD-/);
+ assert.equal(machineAvailability(result.data,'M-001'),'Indisponível');
+ assert.ok(transitionError(result.data,o,'resume'));
+ assert.ok(entryError(result.data,result.data.entries.find(e=>e.orderId===o.id)!));
+});
+test('não permite paradas duplicadas ou classificação inválida',()=>{
+ const initial=makeSeed(),r=startDowntime(initial,stopInput,stopStart());
+ assert.ok(startDowntime(r.data,stopInput,stopStart()).error);
+ assert.ok(startDowntime(initial,{...stopInput,machineId:'inexistente'}).error);
+ assert.ok(startDowntime(initial,{...stopInput,description:'  '}).error);
+});
+test('encerramento calcula duração e deixa retomada manual',()=>{
+ const t=stopStart(),r=startDowntime(makeSeed(),stopInput,t),id=r.data.downtimes[0].id;
+ const finish=new Date(Date.parse(t)+125000).toISOString();
+ const closed=endDowntime(r.data,id,finish);
+ assert.equal(closed.error,null);assert.equal(downtimeSeconds(closed.data.downtimes[0]),125);
+ assert.equal(durationLabel(125),'00:02:05');assert.equal(durationLabel(90000),'25:00:00');
+ const o=closed.data.orders.find(o=>o.id==='OP-1001')!;
+ assert.equal(o.status,'Pausada');assert.equal(o.history.at(-1)!.type,'Parada encerrada');
+ assert.equal(machineAvailability(closed.data,'M-001'),'Disponível');
+ assert.equal(transitionOrder(closed.data,o.id,'resume').error,null);
+ assert.ok(endDowntime(closed.data,id,finish).error);
+ assert.ok(endDowntime(r.data,id,new Date(Date.parse(t)-1000).toISOString()).error);
+ assert.ok(startDowntime(closed.data,stopInput,t).error);
+});
+test('parada em máquina sem ordem não inventa vínculo nem altera status físico',()=>{
+ const r=startDowntime(makeSeed(),{...stopInput,machineId:'M-005'},stopStart());
+ assert.equal(r.error,null);assert.equal(r.data.downtimes[0].orderId,null);
+ const closed=endDowntime(r.data,r.data.downtimes[0].id,stopStart());
+ assert.equal(machineAvailability(closed.data,'M-005'),'Indisponível');
+ assert.equal(closed.data.machines.find(m=>m.id==='M-005')!.status,'Parada');
+});
+test('parada preserva referência e conflito legado não muda dados',()=>{
+ const initial=makeSeed(),r=startDowntime(initial,stopInput,stopStart());
+ assert.match(deletionError(r.data,'machines','M-001')!,/paradas/);
+ const conflict={...initial,orders:[...initial.orders,{...initial.orders[0],id:'OP-X'}]};
+ assert.equal(startDowntime(conflict,stopInput).data,conflict);
+});
+test('refugo legado desconhecido mantém motivo e recebe classificação não classificada',()=>{
+ const initial=makeSeed();const {downtimes,...old}=initial;
+ const migrated=migrateProduction({...old,entries:[{...old.entries[0],reason:'Texto livre',scrapCategory:undefined}]});
+ assert.equal(migrated.entries[0].reason,'Texto livre');assert.equal(migrated.entries[0].scrapCategory,'Não classificado');
+ assert.deepEqual(migrated.downtimes,[]);
+});
+test('refugo novo exige categoria e preserva cálculo de qualidade',()=>{
+ const initial=makeSeed(),e={...initial.entries[0],id:'AP-X',good:1,scrap:2,scrapCategory:undefined};
+ assert.match(entryError(initial,e)!,/classificação/);
+ assert.equal(entryError(initial,{...e,scrapCategory:'Outros'}),null);
+ const rows=qualityBreakdown([{...e,scrap:8,scrapCategory:'Outros'},{...e,scrap:2,scrapCategory:'Desvio dimensional'},{...e,scrap:0}]);
+ assert.deepEqual(rows.map(r=>[r.count,r.share,r.cumulative]),[[8,80,80],[2,20,100]]);
+ assert.deepEqual(qualityBreakdown([]),[]);
 });

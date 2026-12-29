@@ -21,11 +21,12 @@ import { ICONS } from './icons';
     <a class="attention-item" routerLink="/manutencao" [queryParams]="{prazo:'atraso'}"><span class="tile amber"><lucide-icon name="wrench" [size]="19"/></span><div><span>Manutenções atrasadas</span><strong>{{lateMaintenance()}}</strong></div><lucide-icon name="chevron-right" [size]="18"/></a>
   </div>
 </section>
+<div class="dashboard-shortcuts"><a class="attention-item" routerLink="/paradas"><span class="tile red"><lucide-icon name="clock-3" [size]="19"/></span><div><span>Paradas abertas</span><strong>{{openStops()}}</strong></div><lucide-icon name="chevron-right" [size]="18"/></a><a class="attention-item" routerLink="/qualidade"><span class="tile green"><lucide-icon name="package-check" [size]="19"/></span><div><span>Análise de qualidade</span><strong class="shortcut-label">Ver refugos</strong></div><lucide-icon name="chevron-right" [size]="18"/></a></div>
 <div class="dashboard-grid">
   <article class="panel chart-panel"><div class="panel-header"><div><h2>Produção por dia</h2><p>Total apontado no período</p></div><div class="legend"><span><i class="good-key"></i> Aprovadas</span><span><i class="scrap-key"></i> Refugos</span></div></div>
     <div class="chart-scroll"><div class="chart" role="group" aria-label="Gráfico de peças aprovadas e refugos por dia"><div class="axis">@for(tick of ticks(); track $index){<span>{{tick|number:'1.0-0'}}</span>}</div><div class="plot" [style.min-width.px]="days().length*40"><div class="gridlines"><i></i><i></i><i></i><i></i><i></i></div><div class="bars">@for(d of days();track d.date){<div class="bar-group"><div class="bar-track" tabindex="0" [attr.aria-label]="d.date + ': '+d.good+' aprovadas, '+d.scrap+' refugos'" [title]="d.date + ' • '+d.good+' aprovadas • '+d.scrap+' refugos'"><div class="bar-stack" [style.height.%]="(d.good+d.scrap)/max()*100"><div class="bar-scrap" [style.flex-grow]="d.scrap"></div><div class="bar-good" [style.flex-grow]="d.good"></div></div></div><span>{{d.label}}</span></div>}</div></div></div></div>
   </article>
-  <article class="panel"><div class="panel-header"><div><h2>Disponibilidade das máquinas</h2><p>Considera ordens e manutenções em execução</p></div></div>
+  <article class="panel"><div class="panel-header"><div><h2>Disponibilidade das máquinas</h2><p>Considera ordens, paradas e manutenções em execução</p></div></div>
     <div class="donut-wrap"><div class="donut" [style.background]="donut()" role="img" [attr.aria-label]="available()+' de '+data().machines.length+' máquinas disponíveis'"><div><strong>{{data().machines.length}}</strong><small>Máquinas</small></div></div></div>
     <div class="status-legend">@for(s of machineStats();track s.label){<div><a class="record-link" routerLink="/maquinas" [queryParams]="{disponibilidade:s.label}"><i [style.background]="s.color"></i> {{s.label}}</a><b>{{s.count}}</b><small>{{data().machines.length ? (s.count/data().machines.length*100|number:'1.0-0') : 0}}%</small></div>}</div>
     <a class="text-link" routerLink="/maquinas">Ver equipamentos <lucide-icon name="arrow-right" [size]="16"/></a>
@@ -40,6 +41,7 @@ import { ICONS } from './icons';
 <div class="info-note"><lucide-icon name="circle-alert" [size]="17"/> Os indicadores são calculados a partir dos apontamentos fictícios. O OEE completo será implementado quando houver dados de tempo de produção e paradas.</div>
 `})
 export class DashboardComponent {
+  openStops=computed(()=>this.data().downtimes.filter(d=>!d.endedAt).length);
   private store=inject(DataService);
   data=this.store.data;
   period=signal(7);
