@@ -86,3 +86,14 @@
 .sidebar-logout:hover{background:#ffffff20}
 @media(max-width:900px){.login-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}.login-overview{padding:26px}.login-main{padding:22px}.login-card{padding:30px 24px}}
 @media(max-width:680px){.login-layout{display:flex;flex-direction:column;min-height:100dvh}.login-overview{min-height:0;padding:20px 22px}.login-overview-content,.login-overview-footer{display:none}.login-main{flex:1;padding:24px 16px;align-items:flex-start}.login-card{max-width:460px;padding:26px 22px;border-radius:13px;box-shadow:none}.login-card h2{font-size:25px}.login-card-icon{margin-bottom:14px}.login-intro{margin-bottom:18px}.login-identity .brand-icon{width:42px;height:42px}}
+/* Administração de usuários */
+.user-password{position:relative}
+.user-password input{padding-right:43px}
+.user-password .icon-btn{position:absolute;right:5px;top:5px}
+.users-summary div.summary-card:hover{background:white}
+.users-summary div.summary-card{cursor:default}
+/* Keep account and logout controls visible on shorter desktop/mobile viewports. */
+.sidebar nav{min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;flex:1;scrollbar-width:thin;scrollbar-color:#40536e transparent}
+.sidebar nav a,.sidebar nav .nav-caption{flex-shrink:0}
+.sidebar .identity,.sidebar>.nav-caption,.sidebar-bottom{flex-shrink:0}
+@media(max-height:1000px){.sidebar nav a{padding:9px 12px}.sidebar .catalog-caption{margin-top:14px;margin-bottom:7px}.identity{padding-bottom:22px}.sidebar-bottom{padding-top:12px;gap:9px}}

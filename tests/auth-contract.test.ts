@@ -46,3 +46,23 @@ test('consulta e usuário ausente não escrevem; demonstração é independente'
   for(const role of ['VIEWER',null] as const){assert.equal(canManage(role),false);assert.equal(canCreateEntryOrStop(role),false);}
   assert.equal(canManage(null,true),true);
 });
+
+import { decodeAccounts, passwordError, userError } from '../src/app/auth-contract.ts';
+test('administração decodifica somente campos públicos e rejeita status inválido',()=>{
+  const record={...user,active:true,createdAt:'2026-12-30T12:00:00Z',updatedAt:'2026-12-30T12:00:00Z'};
+  assert.deepEqual(decodeAccounts([{...record,passwordHash:'não copiar',authVersion:4}]),[record]);
+  assert.throws(()=>decodeAccounts([{...record,active:'true'}]));
+  assert.throws(()=>decodeAccounts([{...record,createdAt:'invalid'}]));
+});
+test('valida limites BCrypt em caracteres e bytes UTF-8',()=>{
+  assert.equal(passwordError('Senha longa teste!','Senha longa teste!'),'');
+  assert.notEqual(passwordError('curta','curta'),'');
+  assert.notEqual(passwordError('🔑'.repeat(19),'🔑'.repeat(19)),'');
+  assert.notEqual(passwordError('Senha longa teste!','diferente'),'');
+});
+test('valida cadastro e preserva retorno interno de usuários',()=>{
+  assert.equal(userError('Nome',' Test.User ','VIEWER',true),'');
+  assert.notEqual(userError('','abc','VIEWER',true),'');
+  assert.notEqual(userError('Nome','a b','VIEWER',true),'');
+  assert.equal(safeReturnUrl('/usuarios'),'/usuarios');
+});

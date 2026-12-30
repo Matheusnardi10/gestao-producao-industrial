@@ -51,6 +51,7 @@ public final class JwtTokens {
                 && jwt.getExpiresAt().isAfter(jwt.getIssuedAt())
                 && !jwt.getExpiresAt().isAfter(jwt.getIssuedAt().plus(TTL))
                 && jwt.getAudience() != null && jwt.getAudience().contains(AUDIENCE)
+                && version(jwt) >= 0
                 && jwt.getId() != null && !jwt.getId().isBlank();
             try { UUID.fromString(jwt.getSubject()); }
             catch (IllegalArgumentException | NullPointerException ex) { valid = false; }
@@ -63,12 +64,17 @@ public final class JwtTokens {
     }
 
     public record Issued(String accessToken, Instant expiresAt) {}
-    public Issued issue(UUID userId) {
+    public static long version(Jwt jwt) {
+        Object value = jwt.getClaim("ver");
+        return value instanceof Long l && l >= 0 ? l : value instanceof Integer i && i >= 0 ? i.longValue() : -1;
+    }
+    public Issued issue(UUID userId) { return issue(userId, 0); }
+    public Issued issue(UUID userId, long version) {
         Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         Instant expiresAt = now.plus(TTL);
         JwtClaimsSet claims = JwtClaimsSet.builder().issuer(ISSUER).audience(List.of(AUDIENCE))
             .subject(userId.toString()).issuedAt(now).expiresAt(expiresAt)
-            .id(UUID.randomUUID().toString()).build();
+            .id(UUID.randomUUID().toString()).claim("ver", version).build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type("JWT").build();
         return new Issued(encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue(), expiresAt);
     }

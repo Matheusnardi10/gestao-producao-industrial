@@ -30,11 +30,30 @@ export function isProtectedApiUrl(url:string):boolean{
 export function safeReturnUrl(value:unknown):string{
   if(typeof value!=='string'||value.length>2048||/[\\\u0000-\u001f\u007f]/.test(value)||value.startsWith('//'))return '/';
   const path=value.split(/[?#]/,1)[0];
-  return /^\/(?:$|(?:maquinas|ordens)(?:\/[A-Za-z0-9_-]+)?$|(?:apontamentos|paradas|indicadores|qualidade|manutencao|setores|produtos|operadores)$)/.test(path)?value:'/';
+  return /^\/(?:$|(?:maquinas|ordens)(?:\/[A-Za-z0-9_-]+)?$|(?:apontamentos|paradas|indicadores|qualidade|manutencao|setores|produtos|operadores|usuarios)$)/.test(path)?value:'/';
 }
 export function canManage(role:Role|null,local=false):boolean{
   return local||role==='ADMIN'||role==='SUPERVISOR';
 }
 export function canCreateEntryOrStop(role:Role|null,local=false):boolean{
   return canManage(role,local)||role==='OPERATOR';
+}
+export type ManagedUser=AuthUser & {active:boolean;createdAt:string;updatedAt:string};
+export function decodeAccounts(value:unknown):ManagedUser[]{
+  if(!Array.isArray(value))throw new Error('Lista de usuários inválida.');
+  return value.map(row=>{
+    const user=decodeUser(row);
+    if(typeof row.active!=='boolean'||typeof row.createdAt!=='string'||typeof row.updatedAt!=='string'||
+      !Number.isFinite(Date.parse(row.createdAt))||!Number.isFinite(Date.parse(row.updatedAt)))throw new Error('Dados de usuário inválidos.');
+    return {...user,active:row.active,createdAt:row.createdAt,updatedAt:row.updatedAt};
+  });
+}
+export function passwordError(password:string,confirmation:string):string{
+  if(!password.trim()||[...password].length<12||new TextEncoder().encode(password).length>72)return 'Use pelo menos 12 caracteres e no máximo 72 bytes UTF-8.';
+  return password!==confirmation?'As senhas não coincidem.':'';
+}
+export function userError(name:string,username:string,role:Role,create:boolean):string{
+  if(!name.trim()||[...name.trim()].length>120)return 'Informe um nome de até 120 caracteres.';
+  if(create&&!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(username.trim().toLowerCase()))return 'Informe um usuário de 3 a 64 caracteres (letras, números, ponto, hífen ou sublinhado).';
+  return ROLES.includes(role)?'':'Selecione um perfil válido.';
 }

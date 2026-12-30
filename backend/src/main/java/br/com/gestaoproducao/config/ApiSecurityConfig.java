@@ -50,6 +50,7 @@ public class ApiSecurityConfig {
             .requestMatchers(HttpMethod.GET,"/api/saude").permitAll()
             .requestMatchers(HttpMethod.POST,"/api/auth/login").permitAll()
             .requestMatchers(HttpMethod.GET,"/api/auth/me").hasAnyRole(ROLES)
+            .requestMatchers("/api/usuarios","/api/usuarios/**").hasRole("ADMIN")
             .requestMatchers("/api/banco","/api/banco/**").hasRole("ADMIN")
             .requestMatchers(HttpMethod.GET, INDUSTRIAL).hasAnyRole(ROLES)
             .requestMatchers(HttpMethod.POST,"/api/apontamentos","/api/paradas","/api/paradas/*/encerrar")
@@ -57,8 +58,10 @@ public class ApiSecurityConfig {
             .requestMatchers(INDUSTRIAL).hasAnyRole("ADMIN","SUPERVISOR")
             .anyRequest().denyAll());
         http.oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
-            var user = accounts.activeUser(UUID.fromString(token.getSubject()))
+            var account = accounts.activeAccount(UUID.fromString(token.getSubject()))
+                .filter(a -> a.authVersion() == JwtTokens.version(token))
                 .orElseThrow(() -> new InvalidBearerTokenException("Token inválido."));
+            var user = account.user();
             // Consult the actual current role on each request; do not trust role claims.
             return new JwtAuthenticationToken(token, List.of(new SimpleGrantedAuthority("ROLE_"+user.role())),user.username());
         })).authenticationEntryPoint((req,res,ex)->unauthorized(res))

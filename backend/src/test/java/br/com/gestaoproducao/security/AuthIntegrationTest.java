@@ -128,4 +128,58 @@ class AuthIntegrationTest extends JwtTestSupport {
                 .andExpect(status().isCreated());
         }
     }
+
+    @Test void onlyAdminCanManageUsersAndNoCredentialsAreReturned() throws Exception {
+        mvc.perform(get("/api/usuarios")).andExpect(status().isUnauthorized());
+        for(String role:new String[]{"SUPERVISOR","OPERATOR","VIEWER"}){
+            String bearer="Bearer "+tokens.issue(account(role,true).id()).accessToken();
+            mvc.perform(get("/api/usuarios").header("Authorization",bearer)).andExpect(status().isForbidden());
+            mvc.perform(post("/api/usuarios").header("Authorization",bearer).contentType("application/json").content("{}")).andExpect(status().isForbidden());
+            mvc.perform(put("/api/usuarios/"+UUID.randomUUID()+"/senha").header("Authorization",bearer).contentType("application/json").content("{}")).andExpect(status().isForbidden());
+        }
+        String bearer="Bearer "+tokens.issue(account("ADMIN",true).id()).accessToken();
+        var response=mvc.perform(get("/api/usuarios").header("Authorization",bearer)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(response.contains("password"));assertFalse(response.contains("authVersion"));
+    }
+
+    @Test void createUpdateResetAndDeactivateRevokePreviousTokens() throws Exception {
+        var admin=account("ADMIN",true);
+        String bearer="Bearer "+tokens.issue(admin.id()).accessToken();
+        String username="test-"+UUID.randomUUID();
+        String data=mapper.writeValueAsString(Map.of("username",username.toUpperCase(),"name","Novo usuário","role","VIEWER","password",TEST_PASSWORD));
+        var created=mvc.perform(post("/api/usuarios").header("Authorization",bearer).contentType("application/json").content(data))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.username").value(username)).andExpect(jsonPath("$.active").value(true))
+            .andExpect(jsonPath("$.password").doesNotExist()).andReturn().getResponse();
+        UUID id=UUID.fromString(mapper.readTree(created.getContentAsString()).get("id").asText());
+        assertFalse(created.getContentAsString().contains(TEST_PASSWORD));
+        mvc.perform(post("/api/usuarios").header("Authorization",bearer).contentType("application/json").content(data)).andExpect(status().isConflict());
+        String token=login(new Fixture(id,username));
+        String newPassword="Outra senha temporária 123!";
+        mvc.perform(put("/api/usuarios/"+id+"/senha").header("Authorization",bearer).contentType("application/json")
+            .content(mapper.writeValueAsString(Map.of("password",newPassword)))).andExpect(status().isNoContent());
+        mvc.perform(get("/api/auth/me").header("Authorization",token)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/login").contentType("application/json").content(body(username,TEST_PASSWORD))).andExpect(status().isUnauthorized());
+        var logged=mvc.perform(post("/api/auth/login").contentType("application/json").content(body(username,newPassword))).andExpect(status().isOk()).andReturn().getResponse();
+        String fresh="Bearer "+mapper.readTree(logged.getContentAsString()).get("accessToken").asText();
+        String change=mapper.writeValueAsString(Map.of("name","Nome revisado","role","OPERATOR","active",true));
+        mvc.perform(put("/api/usuarios/"+id).header("Authorization",bearer).contentType("application/json").content(change)).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("OPERATOR"));
+        mvc.perform(get("/api/auth/me").header("Authorization",fresh)).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("OPERATOR"));
+        for(boolean active:new boolean[]{false,true}){
+            mvc.perform(put("/api/usuarios/"+id).header("Authorization",bearer).contentType("application/json")
+                .content(mapper.writeValueAsString(Map.of("name","Nome revisado","role","OPERATOR","active",active)))).andExpect(status().isOk());
+            mvc.perform(get("/api/auth/me").header("Authorization",fresh)).andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test void protectsOwnAdminAndValidatesInput() throws Exception {
+        var admin=account("ADMIN",true);String bearer="Bearer "+tokens.issue(admin.id()).accessToken();
+        for(var body:java.util.List.of(Map.of("name","Admin","role","VIEWER","active",true),Map.of("name","Admin","role","ADMIN","active",false))){
+            mvc.perform(put("/api/usuarios/"+admin.id()).header("Authorization",bearer).contentType("application/json").content(mapper.writeValueAsString(body))).andExpect(status().isConflict());
+        }
+        mvc.perform(post("/api/usuarios").header("Authorization",bearer).contentType("application/json")
+            .content(mapper.writeValueAsString(Map.of("username","bad user","name","Teste","role","VIEWER","password","curta")))).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/usuarios/"+admin.id()+"/senha").header("Authorization",bearer).contentType("application/json").content("{\"password\":\"curta\"}")).andExpect(status().isBadRequest());
+        mvc.perform(delete("/api/usuarios/"+admin.id()).header("Authorization",bearer)).andExpect(status().isMethodNotAllowed());
+        mvc.perform(get("/api/auth/me").header("Authorization",bearer)).andExpect(status().isOk());
+    }
 }

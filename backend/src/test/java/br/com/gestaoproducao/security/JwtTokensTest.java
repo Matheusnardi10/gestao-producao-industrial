@@ -53,7 +53,7 @@ class JwtTokensTest {
     }
     private String custom(String issuer,String audience,boolean withExpiry) {
         var builder=JwtClaimsSet.builder().issuer(issuer).audience(List.of(audience)).
-            subject(UUID.randomUUID().toString()).issuedAt(now).id(UUID.randomUUID().toString());
+            subject(UUID.randomUUID().toString()).issuedAt(now).id(UUID.randomUUID().toString()).claim("ver",0L);
         if(withExpiry) builder.expiresAt(now.plusSeconds(1800));
         return JwtTokens.encoder(key).encode(JwtEncoderParameters.from(
             JwsHeader.with(MacAlgorithm.HS256).build(),builder.build())).getTokenValue();

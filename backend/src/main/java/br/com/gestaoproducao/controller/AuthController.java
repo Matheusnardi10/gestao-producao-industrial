@@ -36,8 +36,9 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-        var user=accounts.authenticate(request.username(),request.password());
-        var token=tokens.issue(user.id());
+        var account=accounts.authenticate(request.username(),request.password());
+        var user=account.user();
+        var token=tokens.issue(user.id(),account.authVersion());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .body(new LoginResponse(token.accessToken(),"Bearer",token.expiresAt(),user));
     }

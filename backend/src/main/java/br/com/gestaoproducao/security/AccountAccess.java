@@ -20,23 +20,28 @@ public class AccountAccess {
     public AccountAccess(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     public record User(UUID id, String username, String name, String role) {}
-    private record Stored(User user, String hash, boolean active) {
+    public record Authenticated(User user, long authVersion) {}
+    private record Stored(User user, String hash, boolean active, long authVersion) {
         @Override public String toString() { return "StoredAccount[redacted]"; }
     }
-    private static final String SELECT = "SELECT id,username,name,role_code,password_hash,active FROM usuarios WHERE ";
+    private static final String SELECT = "SELECT id,username,name,role_code,password_hash,active,auth_version FROM usuarios WHERE ";
 
-    public User authenticate(String username, String password) {
+    public Authenticated authenticate(String username, String password) {
         String normalized = username == null ? "" : username.strip().toLowerCase(Locale.ROOT);
         Optional<Stored> stored = find("username=?", normalized);
         boolean matches = passwords.matches(password, stored.map(Stored::hash).orElse(dummyHash));
         if (stored.isEmpty() || !matches || !stored.get().active()) {
             throw new BadCredentialsException("Credenciais inválidas.");
         }
-        return stored.get().user();
+        return new Authenticated(stored.get().user(), stored.get().authVersion());
     }
 
     public Optional<User> activeUser(UUID id) {
-        return find("id=?", id).filter(Stored::active).map(Stored::user);
+        return activeAccount(id).map(Authenticated::user);
+    }
+
+    public Optional<Authenticated> activeAccount(UUID id) {
+        return find("id=?", id).filter(Stored::active).map(s -> new Authenticated(s.user(), s.authVersion()));
     }
 
     private Optional<Stored> find(String where, Object value) {
@@ -44,7 +49,7 @@ public class AccountAccess {
         return jdbc.query(SELECT + where, (rs, n) ->
             new Stored(new User(rs.getObject("id",UUID.class), rs.getString("username"),
                     rs.getString("name"), rs.getString("role_code")),
-                    rs.getString("password_hash"), rs.getBoolean("active")), value)
+                    rs.getString("password_hash"), rs.getBoolean("active"), rs.getLong("auth_version")), value)
             .stream().findFirst();
     }
 }

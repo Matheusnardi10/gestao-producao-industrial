@@ -1,6 +1,6 @@
 # API REST — Gestão de Produção Industrial
 
-Backend em desenvolvimento (0.9.1-SNAPSHOT, passo 9.2). Java 21, Spring Boot 3.5.11 e Maven. O perfil postgres aplica migrações Flyway, valida as entidades JPA e persiste os registros industriais no PostgreSQL. O perfil padrão mantém a demonstração em memória. O frontend 0.9.2 utiliza o proxy de desenvolvimento com login integrado desde o passo 9.3. A migração V2 cria os perfis e a tabela de usuários; a criação inicial do administrador é opt-in e utiliza BCrypt. O perfil postgres agora exige JWT assinado e valida o usuário/perfil atual em cada requisição protegida. O deploy público ainda não está habilitado. Consulte os comandos de configuração de APP_JWT_SECRET e login no passo 9.2 do README principal. Consulte o [README principal](../README.md) para configurar e verificar o perfil postgres.
+**Em desenvolvimento — versão 0.9.3-SNAPSHOT.** Java 21, Spring Boot 3.5.11 e Maven. O perfil postgres usa Flyway, JPA e JDBC; o perfil padrão é uma demonstração independente em memória. Consulte o [README principal](../README.md) para configurar o banco, JWT e administrador inicial.
 
 ## Executar no Windows
 
@@ -35,6 +35,18 @@ A API fica em `http://127.0.0.1:8080/api`. Dados fictícios são inicializados p
 - JWT HS256, 30 minutos, chave aleatória de no mínimo 32 bytes em Base64 via APP_JWT_SECRET. Não há segredo padrão. Sem armazenamento de cookies ou sessão de servidor.
 - 401 para token ausente/inválido ou conta inativa; 403 para permissões insuficientes. O perfil memória permanece uma demonstração separada, sem conexão com o banco.
 - Consulte a tabela de permissões e os exemplos PowerShell no README principal. Os exemplos abaixo sem token se aplicam apenas à demonstração em memória, não ao PostgreSQL.
+- V3 adiciona auth_version; redefinições de senha e alterações de atividade revogam tokens anteriores. Tokens sem a versão de autenticação são rejeitados.
+
+### Administração (somente ADMIN, perfil postgres)
+
+| Método | Rota | Entrada |
+|---|---|---|
+| GET | /api/usuarios | lista de contas sem credenciais |
+| POST | /api/usuarios | username, name, role, password |
+| PUT | /api/usuarios/{id} | name, role, active |
+| PUT | /api/usuarios/{id}/senha | password |
+
+O login é imutável e normalizado; a criação inicia a conta ativa. Não existe DELETE. O administrador não pode rebaixar/desativar a si mesmo. As mutações administrativas usam transação e bloqueio para revalidar a autoridade atual. Senhas de pelo menos 12 caracteres e até 72 bytes UTF-8. Respostas de contas: id, username, name, role, active, createdAt e updatedAt.
 
 ## Contratos REST
 
@@ -55,9 +67,9 @@ Prefixo de todas as rotas: `/api`.
 Rotas complementares:
 
 - GET /banco — conexão real (somente perfil postgres).
-- GET /banco/esquema — versão da migração e as 12 tabelas industriais/de acesso (somente perfil postgres).
+- GET /banco/esquema — versão da migração (3) e as 12 tabelas industriais/de acesso (somente perfil postgres).
 - GET /saude — estado, versão, modo de armazenamento.
-- GET /snapshot — fotografia coerente dos registros em memória.
+- GET /snapshot — fotografia coerente dos registros industriais.
 - GET /maquinas/{id}/disponibilidade — AVAILABLE, IN_USE ou UNAVAILABLE.
 - GET /ordens/{id}/totais — quantidades e qualidade.
 - POST /ordens/{id}/transicoes — ação de fluxo.
@@ -128,12 +140,12 @@ Exemplo de erro JSON:
 
 ## Testes
 
-`mvn clean test` executa testes de serviço e de integração HTTP com MockMvc. `mvn clean package` também produz o JAR executável. Os testes de integração carregam o contexto Spring sem dados de exemplo. Na validação histórica da etapa 07, 11 testes passaram (8 de serviço e 3 HTTP), o JAR foi gerado e executado, e o smoke test HTTP confirmou o fluxo de parada/retomada e o relatório. O Mockito é configurado para usar subclass mock maker nos testes; eles não precisam de mock inline.
+`mvn clean test` executa testes de serviço e de integração HTTP com MockMvc. `mvn clean package` também produz o JAR executável. Os testes de integração carregam o contexto Spring sem dados de exemplo. O Mockito é configurado para usar subclass mock maker nos testes; eles não precisam de mock inline.
 
-Com `RUN_POSTGRES_TESTS=true` e credenciais locais, os testes opt-in verificam conexão, migração, mapeamentos, restrições SQL e serviços transacionais no PostgreSQL real. As escritas de teste são revertidas ao término de cada teste; a migração permanece aplicada.
+Com `RUN_POSTGRES_TESTS=true` e credenciais de um banco separado de testes, os testes opt-in verificam conexão, migração, mapeamentos, restrições SQL e serviços transacionais no PostgreSQL real. As escritas de teste são revertidas ao término de cada teste; a migração permanece aplicada.
 
 ## Limitações
 
-- Persistência disponível somente com perfil postgres ativo. O bloqueio global prioriza consistência em um protótipo; consultas ainda não são paginadas e não há otimização de alto volume. Sem autenticação, permissões ou paginação. Não é API pronta para uso real. O servidor fica restrito a 127.0.0.1 por padrão.
+- Persistência disponível somente com perfil postgres ativo. O bloqueio global prioriza consistência em um protótipo; consultas ainda não são paginadas e não há otimização de alto volume. A autenticação e permissões se aplicam ao modo PostgreSQL; ainda não há paginação no servidor. Não é API pronta para uso real. O servidor fica restrito a 127.0.0.1 por padrão.
 - Os códigos de enum são independentes dos rótulos em português do Angular; o frontend utiliza mapeamento explícito, sem misturar os dados do localStorage automaticamente.
 - Não é auditoria imutável nem garantia transacional distribuída; os dados são recalculados quando apontamentos alteram. Não há coleta de sensores, ciclo ideal por produto ou períodos planejados descontínuos.

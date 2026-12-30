@@ -8,13 +8,14 @@ import localePt from '@angular/common/locales/pt';
 import { AppComponent } from './app/app.component';
 import { WorkspaceComponent } from './app/workspace.component';
 import { LoginComponent } from './app/login.component';
-import { workspaceGuard, loginGuard } from './app/auth.guard';
+import { workspaceGuard, loginGuard, adminGuard } from './app/auth.guard';
 import { authInterceptor } from './app/auth.interceptor';
 import { DashboardComponent } from './app/dashboard.component';
 import { RecordsComponent } from './app/records.component';
 import { DetailComponent } from './app/detail.component';
 import { StopsComponent } from './app/stops.component';
 import { QualityComponent } from './app/quality.component';
+import { UsersComponent } from './app/users.component';
 import { IndicatorsComponent } from './app/indicators.component';
 registerLocaleData(localePt);
 bootstrapApplication(AppComponent,{providers:[provideHttpClient(withInterceptors([authInterceptor])),{provide:LOCALE_ID,useValue:'pt-BR'},importProvidersFrom(ICON_PROVIDERS),provideZonelessChangeDetection(),provideRouter([
@@ -33,6 +34,7 @@ bootstrapApplication(AppComponent,{providers:[provideHttpClient(withInterceptors
   {path:'setores',component:RecordsComponent,data:{section:'sectors'},title:'Setores | Gestão de Produção'},
   {path:'produtos',component:RecordsComponent,data:{section:'products'},title:'Produtos | Gestão de Produção'},
   {path:'operadores',component:RecordsComponent,data:{section:'operators'},title:'Operadores | Gestão de Produção'},
+  {path:'usuarios',component:UsersComponent,canActivate:[adminGuard],title:'Usuários | Gestão de Produção'},
   {path:'**',redirectTo:''}
   ]}
 ])]}).catch(console.error);
