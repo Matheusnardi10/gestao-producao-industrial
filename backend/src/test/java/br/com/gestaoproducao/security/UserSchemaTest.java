@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties={"app.seed=false","app.admin.bootstrap=false"})
 @ActiveProfiles("postgres")
 @EnabledIfEnvironmentVariable(named="RUN_POSTGRES_TESTS", matches="true")
-class UserSchemaTest {
+class UserSchemaTest extends JwtTestSupport {
     @Autowired JdbcTemplate jdbc;
     @Autowired InitialAdminService admin;
     private final AccountPasswords passwords = new AccountPasswords();

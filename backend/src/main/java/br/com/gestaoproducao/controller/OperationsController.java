@@ -18,7 +18,7 @@ public class OperationsController {
     private final IndicatorService indicators;
     public OperationsController(IndustrialService service,IndicatorService indicators){this.service=service;this.indicators=indicators;}
     @GetMapping("/saude")
-    public Map<String,String> health(){return Map.of("status","UP","version","0.9.0-SNAPSHOT","storage",service.storage());}
+    public Map<String,String> health(){return Map.of("status","UP","version","0.9.1-SNAPSHOT","storage",service.storage());}
     @GetMapping("/snapshot")
     public IndustrialService.Snapshot snapshot(){return service.snapshot();}
     @GetMapping("/paradas")

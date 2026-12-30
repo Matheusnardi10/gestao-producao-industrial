@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties={"app.seed=false","app.admin.bootstrap=false"})
 @ActiveProfiles("postgres")
 @AutoConfigureMockMvc
-class PostgresConnectionTest {
+class PostgresConnectionTest extends br.com.gestaoproducao.security.JwtTestSupport {
     @Autowired MockMvc mvc;
     @Autowired EntityManager em;
     @Autowired JdbcTemplate jdbc;
@@ -102,7 +102,8 @@ class PostgresConnectionTest {
         mvc.perform(get("/api/saude")).andExpect(status().isOk()).andExpect(jsonPath("$.storage").value("postgres"));
     }
 
-    @Test void confirmsSchemaMigration() throws Exception {
+    @Test @org.springframework.security.test.context.support.WithMockUser(roles="ADMIN")
+    void confirmsSchemaMigration() throws Exception {
         mvc.perform(get("/api/banco/esquema"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("UP"))
@@ -175,7 +176,8 @@ class PostgresConnectionTest {
             "M-"+UUID.randomUUID(),"Teste",sector,"OPERATING",0));
     }
 
-    @Test void confirmsActualDatabaseConnection() throws Exception {
+    @Test @org.springframework.security.test.context.support.WithMockUser(roles="ADMIN")
+    void confirmsActualDatabaseConnection() throws Exception {
         mvc.perform(get("/api/banco"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))

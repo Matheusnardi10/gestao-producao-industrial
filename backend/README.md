@@ -1,6 +1,6 @@
 # API REST — Gestão de Produção Industrial
 
-Backend em desenvolvimento (0.9.0-SNAPSHOT, passo 9.1). Java 21, Spring Boot 3.5.11 e Maven. O perfil postgres aplica migrações Flyway, valida as entidades JPA e persiste os registros industriais no PostgreSQL. O perfil padrão mantém a demonstração em memória. O frontend Angular consome a API no perfil postgres por meio do proxy de desenvolvimento. A migração V2 cria os perfis e a tabela de usuários; a criação inicial do administrador é opt-in e utiliza BCrypt. Autenticação, autorização e deploy público ainda não foram implementados. Veja os comandos de provisionamento e verificação no passo 9.1 do README principal. Consulte o [README principal](../README.md) para configurar e verificar o perfil postgres.
+Backend em desenvolvimento (0.9.1-SNAPSHOT, passo 9.2). Java 21, Spring Boot 3.5.11 e Maven. O perfil postgres aplica migrações Flyway, valida as entidades JPA e persiste os registros industriais no PostgreSQL. O perfil padrão mantém a demonstração em memória. O frontend 0.9.2 utiliza o proxy de desenvolvimento com login integrado desde o passo 9.3. A migração V2 cria os perfis e a tabela de usuários; a criação inicial do administrador é opt-in e utiliza BCrypt. O perfil postgres agora exige JWT assinado e valida o usuário/perfil atual em cada requisição protegida. O deploy público ainda não está habilitado. Consulte os comandos de configuração de APP_JWT_SECRET e login no passo 9.2 do README principal. Consulte o [README principal](../README.md) para configurar e verificar o perfil postgres.
 
 ## Executar no Windows
 
@@ -26,6 +26,15 @@ A API fica em `http://127.0.0.1:8080/api`. Dados fictícios são inicializados p
 - **Persistence/entity:** entidades JPA e relações, separadas dos contratos REST.
 - **Flyway:** migrações SQL versionadas; Hibernate valida o esquema, sem gerar DDL.
 - **Config:** inicialização de exemplos e relógio.
+
+## Autenticação no perfil postgres
+
+- POST /api/auth/login: recebe username/password, retorna accessToken, tokenType, expiresAt e user.
+- GET /api/auth/me: retorna id, username, name e role da conta ativa atual.
+- GET /api/saude: público. As demais rotas industriais exigem Bearer; /api/banco e /api/banco/esquema exigem ADMIN.
+- JWT HS256, 30 minutos, chave aleatória de no mínimo 32 bytes em Base64 via APP_JWT_SECRET. Não há segredo padrão. Sem armazenamento de cookies ou sessão de servidor.
+- 401 para token ausente/inválido ou conta inativa; 403 para permissões insuficientes. O perfil memória permanece uma demonstração separada, sem conexão com o banco.
+- Consulte a tabela de permissões e os exemplos PowerShell no README principal. Os exemplos abaixo sem token se aplicam apenas à demonstração em memória, não ao PostgreSQL.
 
 ## Contratos REST
 

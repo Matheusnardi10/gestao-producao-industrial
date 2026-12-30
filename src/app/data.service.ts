@@ -1,16 +1,21 @@
-import { Injectable, signal, inject } from '@angular/core';
+import { Injectable, signal, inject, DestroyRef } from '@angular/core';
 import { Collection, IndustrialData, RecordData, Order, Entry, OrderAction, makeSeed, migrateLegacy, migrateProduction, validateRecord, deletionError, transitionOrder, appendEvent, NewDowntime, startDowntime, endDowntime, ProductionPeriod, validatePeriod } from './models';
 import { ApiService, apiMessage } from './api.service';
+import { AuthService } from './auth.service';
+import { canManage, canCreateEntryOrStop } from './auth-contract';
 import { HttpErrorResponse } from '@angular/common/http';
 import { emptyData, endpoints, recordPayload, transitionPayload, stopPayload, periodPayload } from './api-contract';
 const KEY='industrial-demo-v6';
 const PREVIOUS_KEY='industrial-demo-v3';
 const LEGACY_KEY='industrial-demo-v1';
-@Injectable({providedIn:'root'})
+@Injectable()
 export class DataService {
   private api=inject(ApiService);
+  private auth=inject(AuthService);
+  private scopeEpoch=this.auth.epoch();
+  private destroyed=false;
   private state=signal<IndustrialData>(emptyData());
-  private modeState=signal<'postgres'|'local'>('postgres');
+  private modeState=signal<'postgres'|'local'>(this.auth.mode());
   private busyState=signal(false);
   private readyState=signal(false);
   private problemState=signal('');
@@ -19,36 +24,39 @@ export class DataService {
   readonly ready=this.readyState.asReadonly();
   readonly problem=this.problemState.asReadonly();
   constructor(){
-    // Explicit mode selection persists only for this browser session. Never silently switch modes.
-    try{if(sessionStorage.getItem('industrial-mode')==='local')this.modeState.set('local');}catch{}
+    inject(DestroyRef).onDestroy(()=>{this.destroyed=true;this.state.set(emptyData());this.readyState.set(false);});
     if(this.mode()==='local'){this.state.set(this.load());this.readyState.set(true);}
     else void this.refresh();
   }
-  async selectMode(mode:'postgres'|'local'){
-    if(this.busy()||this.mode()===mode)return;
-    this.modeState.set(mode);this.state.set(emptyData());this.readyState.set(false);this.problemState.set('');
-    try{sessionStorage.setItem('industrial-mode',mode);}catch{}
-    if(mode==='local'){this.state.set(this.load());this.readyState.set(true);}
-    else await this.refresh();
-  }
+  private current(){return !this.destroyed&&this.auth.accessible()&&this.auth.epoch()===this.scopeEpoch;}
+  canManage(){return this.current()&&canManage(this.auth.user()?.role??null,this.mode()==='local');}
+  canLog(){return this.current()&&canCreateEntryOrStop(this.auth.user()?.role??null,this.mode()==='local');}
+  canCreate(collection:Collection){return this.canManage()||(collection==='entries'&&this.canLog());}
   private async loadRemote(){
-    this.state.set(await this.api.snapshot());
+    if(!this.current())return;
+    await this.auth.syncUser();
+    if(!this.current())return;
+    const snapshot=await this.api.snapshot();
+    if(!this.current())return;
+    this.state.set(snapshot);
     this.readyState.set(true);this.problemState.set('');
   }
   async refresh(){
-    if(this.mode()!=='postgres'||this.busy())return;
+    if(this.mode()!=='postgres'||this.busy()||!this.current())return;
     this.busyState.set(true);
     try{await this.loadRemote();}
-    catch(e){this.readyState.set(false);this.problemState.set(apiMessage(e));}
+    catch(e){if(this.current()){this.readyState.set(false);this.problemState.set(apiMessage(e));}}
     finally{this.busyState.set(false);}
   }
   private async mutate(action:()=>Promise<unknown>):Promise<string|null>{
+    if(!this.current())return 'Sessão encerrada.';
     if(this.busy())return 'Aguarde a operação em andamento.';
     if(!this.ready())return 'Atualize a conexão antes de continuar.';
     this.busyState.set(true);
     try{
       try{await this.api.assertPostgres();}
       catch(e){this.readyState.set(false);this.problemState.set(apiMessage(e));return this.problem();}
+      if(!this.current())return 'Sessão encerrada.';
       try{await action();}
       catch(e){
         const message=apiMessage(e);
@@ -58,6 +66,7 @@ export class DataService {
         this.problemState.set('Não foi possível confirmar a operação. Atualize os dados antes de tentar novamente. '+message);
         return this.problem();
       }
+      if(!this.current())return null;
       // Write confirmed. Failure to refresh is a distinct, visible state, not a failed write.
       try{await this.loadRemote();}
       catch(e){this.readyState.set(false);this.problemState.set('Operação confirmada, mas não foi possível atualizar os dados. '+apiMessage(e));}
@@ -135,34 +144,41 @@ export class DataService {
   }
   private removePeriodLocal(id:string){this.persist({...this.data(),periods:this.data().periods.filter(p=>p.id!==id)});}
   async save(collection:Collection,record:RecordData,editing=false):Promise<string|null>{
+    if(!(editing?this.canManage():this.canCreate(collection)))return 'Seu perfil não permite esta operação.';
     if(this.mode()==='local')return this.saveLocal(collection,record);
     let payload:Record<string,unknown>;
     try{payload=recordPayload(collection,record);}catch(e){return apiMessage(e);}
     return this.mutate(()=>this.api.request(editing?'PUT':'POST',endpoints[collection]+(editing?'/'+encodeURIComponent(record.id):''),payload));
   }
   async remove(collection:Collection,id:string):Promise<string|null>{
+    if(!this.canManage())return 'Seu perfil não permite esta operação.';
     if(this.mode()==='local')return this.removeLocal(collection,id);
     return this.mutate(()=>this.api.request('DELETE',endpoints[collection]+'/'+encodeURIComponent(id)));
   }
   async transition(id:string,action:OrderAction,reason=''):Promise<string|null>{
+    if(!this.canManage())return 'Seu perfil não permite esta operação.';
     if(this.mode()==='local')return this.transitionLocal(id,action,reason);
     return this.mutate(()=>this.api.request('POST','ordens/'+encodeURIComponent(id)+'/transicoes',transitionPayload(action,reason)));
   }
   async startStop(input:NewDowntime):Promise<string|null>{
+    if(!this.canLog())return 'Seu perfil não permite esta operação.';
     if(this.mode()==='local')return this.startStopLocal(input);
     let payload:unknown;try{payload=stopPayload(input);}catch(e){return apiMessage(e);}
     return this.mutate(()=>this.api.request('POST','paradas',payload));
   }
   async endStop(id:string):Promise<string|null>{
+    if(!this.canLog())return 'Seu perfil não permite esta operação.';
     if(this.mode()==='local')return this.endStopLocal(id);
     return this.mutate(()=>this.api.request('POST','paradas/'+encodeURIComponent(id)+'/encerrar'));
   }
   async savePeriod(period:ProductionPeriod):Promise<string|null>{
+    if(!this.canManage())return 'Seu perfil não permite esta operação.';
     if(this.mode()==='local')return this.savePeriodLocal(period);
     let payload:unknown;try{payload=periodPayload(period);}catch(e){return apiMessage(e);}
     return this.mutate(()=>this.api.request('POST','apuracoes',payload));
   }
   async removePeriod(id:string):Promise<string|null>{
+    if(!this.canManage())return 'Seu perfil não permite esta operação.';
     if(this.mode()==='local'){this.removePeriodLocal(id);return null;}
     const apiId=this.data().periods.find(p=>p.id===id)?.apiId;
     if(!apiId)return 'Apuração não encontrada. Atualize os dados.';
@@ -177,5 +193,5 @@ export class DataService {
     if(collection==='entries')for(const o of this.data().orders)for(const e of o.history)for(const match of e.detail.matchAll(/\bAP-(\d+)\b/g))numbers.push(Number(match[1]));
     return prefix+'-'+String(Math.max(start,...numbers)+1).padStart(3,'0');
   }
-  reset(){if(this.mode()==='local')this.persist(makeSeed());}
+  reset(){if(this.current()&&this.mode()==='local')this.persist(makeSeed());}
 }

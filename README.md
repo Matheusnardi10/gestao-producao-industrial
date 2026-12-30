@@ -1,6 +1,6 @@
 # Sistema de Gestão de Produção Industrial
 
-> **Status: em desenvolvimento ativo** — versão 0.9.0 (etapa 09, passo 9.1).
+> **Status: em desenvolvimento ativo** — versão Angular 0.9.2 / API 0.9.1 (etapa 09, passo 9.3).
 > Projeto de portfólio em evolução. Ainda não indicado para uso em operação industrial real.
 
 Sistema demonstrativo de acompanhamento de operações industriais, sem marca comercial. A API REST independente utiliza Java 21 e Spring Boot 3.5. O perfil postgres utiliza PostgreSQL, Flyway e JPA para persistir as operações da API. O frontend Angular consome a API no modo PostgreSQL e oferece uma demonstração local explicitamente separada.
@@ -17,8 +17,8 @@ Sistema demonstrativo de acompanhamento de operações industriais, sem marca co
 - [x] Etapa 08 — PostgreSQL e integração frontend/backend
 - [ ] Etapa 09 — Autenticação, permissões e segurança
   - [x] 9.1 — Estrutura de usuários e perfis / administrador inicial
-  - [ ] 9.2 — Autenticação e proteção de rotas da API
-  - [ ] 9.3 — Login e sessão no Angular
+  - [x] 9.2 — Autenticação e proteção de rotas da API
+  - [x] 9.3 — Login e sessão no Angular
   - [ ] 9.4 — Administração de usuários e aplicação das permissões
   - [ ] 9.5 — Testes integrados de segurança
 - [ ] Etapa 10 — Testes finais, Docker, CI/CD e documentação
@@ -32,7 +32,170 @@ Sistema demonstrativo de acompanhamento de operações industriais, sem marca co
 - **Manutenção:** intervenções preventivas/corretivas, data, responsável, descrição e status.
 - **Persistência real:** no modo PostgreSQL, alterações são enviadas à API REST; a demonstração local usa localStorage e possui botão para restaurar exemplos. A exclusão de máquinas e ordens vinculadas é bloqueada para preservar as referências.
 
-## Etapa 09 — Passo 9.1: usuários e perfis de acesso
+## Etapa 09 — Passo 9.3: login e sessão no Angular
+
+A interface agora oferece login integrado ao backend Spring Security, autenticação por Bearer JWT e proteção das rotas internas. O backend permanece na versão 0.9.1-SNAPSHOT (sem alteração de código, credenciais ou migrações). O frontend está na versão 0.9.2. Use o usuário administrador criado no passo 9.1; não crie outra conta.
+
+- Tela de login responsiva, validação, indicador de envio, exibição opcional da senha e mensagens de erro.
+- Serviço de sessão que confirma a identidade em `/api/auth/me`; interceptor que envia JWT somente às rotas relativas protegidas da API e trata HTTP 401.
+- Guards protegem as rotas industriais e preservam o destino interno pretendido; redirecionamentos externos não são aceitos.
+- O nome e o perfil do usuário aparecem no menu lateral com botão Sair. As ações de escrita respeitam o perfil atual, conforme a matriz do passo 9.2. O backend continua sendo a autoridade final para permissões.
+- O token fica **somente em memória** durante a sessão da página. Não é gravado em localStorage, sessionStorage, cookies, logs ou parâmetros de URL. Recarregar/fechar a página exige novo login. O JWT expira em até 30 minutos; a aplicação retorna ao login quando expira ou é invalidado pelo servidor. Sair apaga o token no navegador, mas não revoga uma cópia externa do JWT antes do vencimento.
+- A demonstração local é acessível explicitamente pela tela de login, sem credenciais, e não envia registros ao PostgreSQL. Escolher a demonstração encerra a sessão real; voltar ao banco exige novo login. Dados reais da sessão anterior não são reutilizados.
+
+### Executar no Windows com VS Code
+
+Pare os servidores anteriores, substitua os arquivos preservando `.git` e o banco existente.
+
+**Terminal 1 – backend** (PowerShell):
+
+```powershell
+cd D:\gestao-producao-industrial\backend
+$env:SPRING_PROFILES_ACTIVE = 'postgres'
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/gestao_producao_industrial'
+$env:DB_USER = 'gestao_industrial_app'
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Senha do banco' -AsSecureString)).Password
+Remove-Item Env:APP_ADMIN_BOOTSTRAP, Env:APP_ADMIN_PASSWORD -ErrorAction SilentlyContinue
+$jwtBytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($jwtBytes)
+$rng.Dispose()
+$env:APP_JWT_SECRET = [Convert]::ToBase64String($jwtBytes)
+Remove-Variable jwtBytes, rng
+mvn spring-boot:run
+```
+
+Mantenha o terminal aberto. Se abrir outro terminal para reiniciar o backend, configure novamente as variáveis. Não compartilhe chaves, senhas ou tokens.
+
+**Terminal 2 – frontend:**
+
+```powershell
+cd D:\gestao-producao-industrial
+npm ci
+npm test
+npm run build
+npm start
+```
+
+`npm ci` é necessário ao instalar dependências pela primeira vez ou quando o lockfile mudar; não precisa ser repetido a cada abertura. Abra `http://localhost:4200` e entre com o usuário `admin` e a senha do administrador (não a senha do PostgreSQL).
+
+### Roteiro de verificação manual
+
+1. Acesse `http://localhost:4200/setores` sem sessão e verifique que o login é apresentado; teste uma senha incorreta.
+2. Entre com a conta existente e confirme o retorno para Setores, nome/perfil no menu e indicador PostgreSQL conectado.
+3. Confira os dados cadastrados antes da atualização, registre um setor de teste se desejar e exclua-o depois.
+4. Clique Sair; teste o acesso direto às rotas novamente. Recarregar a página exige novo login por decisão de segurança.
+5. Escolha Usar demonstração local; confirme a indicação Dados locais e que os registros reais não aparecem. Clique Conectar ao PostgreSQL para voltar ao login.
+6. Aguarde a expiração da sessão por 30 minutos ou reinicie a API com nova chave; uma tentativa de atualização deve levar ao login com aviso de sessão inválida.
+
+**Limitações:** não há recuperação de senha, registro de novas contas pela interface, refresh token ou revogação de JWT no servidor após logout. O gerenciamento de usuários fica para 9.4. TLS, proteção contra tentativas repetidas, auditoria e deploy seguro continuam pendentes; mantenha backend e frontend em loopback local.
+
+### Validação do passo 9.3
+
+- Angular: 65 testes aprovados (55 existentes e 10 de contrato de autenticação, expiração, redirecionamento e permissões). Compilação de produção bem-sucedida.
+- Em Chromium com o JAR 0.9.1 real, proxy Angular e PostgreSQL 18.6 isolado: rota direta bloqueada sem sessão, senha incorreta, visibilidade da senha, entrada de ADMIN com retorno ao destino, consulta e cadastro de setor persistido, controles de VIEWER e OPERATOR, demonstração sem registros reais, saída e novo login, HTTP 401 do servidor com token inválido, reautenticação após recarga e expiração em 30 minutos simulada pelo relógio do navegador. Nenhum erro JavaScript não tratado.
+- Layout inspecionado visualmente no desktop e celular. Em larguras de 320, 390, 768 e 1440 px, os campos e botões permanecem dentro do cartão, sem rolagem horizontal.
+- O backend, incluindo as migrações, é idêntico ao passo 9.2; seus 43 testes foram aprovados naquele passo. Nesta entrega, o JAR anterior foi executado com o frontend novo para validação integrada. O banco local do usuário não foi acessado. O aviso Flyway de compatibilidade com PostgreSQL 18.6 continua.
+
+## Etapa 09 — Passo 9.2: autenticação da API (Spring Security / JWT) (histórico)
+
+O perfil `postgres` exige autenticação para as rotas industriais e para os diagnósticos do banco. O usuário criado no passo 9.1 continua válido; nenhuma migração foi alterada ou acrescentada. As tabelas V1 e V2 e seus dados permanecem intactos. Somente `GET /api/saude` e `POST /api/auth/login` são públicas no perfil postgres. A API de demonstração em memória não se conecta ao PostgreSQL nem usa contas reais.
+
+### Contrato de autenticação
+
+| Método e rota | Resultado |
+|---|---|
+| POST /api/auth/login | JSON com username/password; retorna accessToken, tokenType (Bearer), expiresAt e user (id, username, name, role) |
+| GET /api/auth/me | Identidade e perfil atuais; exige Authorization: Bearer |
+| GET /api/saude | Estado mínimo, versão e armazenamento; público |
+| GET /api/banco e /api/banco/esquema | Diagnósticos protegidos; somente ADMIN |
+
+A aplicação autentica a senha com BCrypt, assina JWT HS256 com a chave aleatória externa e valida assinatura, emissor, audiência, assunto e expiração de 30 minutos. O token contém apenas identificadores e metadados de validade, não senha ou perfil. A cada requisição protegida, o usuário e seu perfil atuais são consultados no banco; desativar/excluir uma conta bloqueia tokens já emitidos. Não há sessão de servidor, cookie de autenticação, login padrão, refresh token ou rota pública de cadastro. Erros 401 e 403 retornam JSON genérico. Nunca publique chaves, senhas ou tokens.
+
+### Permissões iniciais na API
+
+| Ação | ADMIN | SUPERVISOR | OPERATOR | VIEWER |
+|---|---|---|---|---|
+| Consultas dos recursos industriais | Sim | Sim | Sim | Sim |
+| Criar apontamentos / abrir ou encerrar paradas | Sim | Sim | Sim | Não |
+| Demais escritas industriais (incluindo edição/exclusão) | Sim | Sim | Não | Não |
+| Diagnósticos de banco | Sim | Não | Não | Não |
+
+O controle de usuários e a revisão completa das permissões estão previstos para o passo 9.4. A autorização já é aplicada no servidor, independentemente do frontend.
+
+### Executar no Windows
+
+Pare a API anterior antes de substituir os arquivos. Preserve o banco e a pasta .git. Na pasta backend, configure as credenciais do banco (a senha já existente) e execute os testes:
+
+```powershell
+cd D:\gestao-producao-industrial\backend
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/gestao_producao_industrial'
+$env:DB_USER = 'gestao_industrial_app'
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Senha do banco' -AsSecureString)).Password
+$env:RUN_POSTGRES_TESTS = 'true'
+Remove-Item Env:APP_ADMIN_BOOTSTRAP, Env:APP_ADMIN_PASSWORD -ErrorAction SilentlyContinue
+mvn clean test
+```
+
+Os testes geram suas próprias chaves JWT efêmeras e inserem contas temporárias com transações revertidas. Use preferencialmente banco de testes dedicado; jamais rode a suíte em produção.
+
+Para iniciar o backend, no mesmo terminal:
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE = 'postgres'
+$jwtBytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($jwtBytes)
+$rng.Dispose()
+$env:APP_JWT_SECRET = [Convert]::ToBase64String($jwtBytes)
+Remove-Variable jwtBytes, rng
+mvn spring-boot:run
+```
+
+A chave só existe no ambiente local do terminal/backend. Se fechar o terminal, gere outra; tokens anteriores deixarão de funcionar. Para reusar a chave em ambiente futuro, use um gerenciador de segredos, nunca o Git. A inicialização no perfil postgres falha se a chave estiver ausente ou inválida.
+
+### Testar a API em outro PowerShell
+
+```powershell
+$api = 'http://localhost:8080/api'
+Invoke-RestMethod "$api/saude"
+try { Invoke-RestMethod "$api/setores" } catch { [int]$_.Exception.Response.StatusCode }
+```
+
+Espere saúde UP e HTTP 401 na consulta sem autenticação. Faça login usando a senha do administrador criado no passo 9.1 (não a senha do banco):
+
+```powershell
+$loginPassword = [System.Net.NetworkCredential]::new('', (Read-Host 'Senha do administrador' -AsSecureString)).Password
+try {
+    $session = Invoke-RestMethod "$api/auth/login" -Method Post -ContentType 'application/json' -Body (@{username='admin'; password=$loginPassword} | ConvertTo-Json -Compress)
+} finally { Remove-Variable loginPassword -ErrorAction SilentlyContinue }
+$session.user
+$session.expiresAt
+$headers = @{Authorization="Bearer $($session.accessToken)"}
+Invoke-RestMethod "$api/auth/me" -Headers $headers
+Invoke-RestMethod "$api/banco/esquema" -Headers $headers
+Invoke-RestMethod "$api/setores" -Headers $headers
+```
+
+Não imprima `$session` ou `$headers` inteiros nem compartilhe o token. Confirme identidade ADMIN, V2 com 12 tabelas e os setores já cadastrados. Ao terminar, remova as variáveis locais da sessão:
+
+```powershell
+Remove-Variable session, headers -ErrorAction SilentlyContinue
+```
+
+Ao encerrar o backend, feche o terminal ou remova as variáveis DB_PASSWORD e APP_JWT_SECRET. Na etapa 9.2 a tela de login e o envio automático do Bearer ainda não existiam; foram implementados na etapa 9.3 acima. Não exponha nenhum dos servidores para a rede ou internet: somente a execução local em loopback foi prevista. TLS, limitação de tentativas, revogação de sessões por logout, armazenamento de segredos para deploy e testes de segurança adicionais são pendências antes de produção.
+
+### Validação do passo 9.2
+
+- Java 21 / Maven: 43 testes aprovados (20 sem banco e 23 com PostgreSQL 18.6 isolado), sem falhas, erros ou ignorados. Compilação e JAR executável concluídos.
+- Angular: 55 testes aprovados e compilação de produção concluída. Alterações nesta etapa: versão e mensagem específica para HTTP 401.
+- Suíte de autenticação: credenciais válidas, senha incorreta, conta inexistente/inativa, token ausente, adulterado, expirado, chave incorreta, audiência/emissor incorretos, ausência de expiração, permissões por perfil, papel atualizado e desativação após emissão. Os testes utilizam contas temporárias com rollback.
+- HTTP real: inicialização sem chave recusada; uma conta criada pelo JAR 0.9.0 efetuou login no JAR 0.9.1 sem recriação; esquema V2 e setores anteriores permaneceram intactos; acesso anônimo e token adulterado foram rejeitados; trocar a chave invalidou o token anterior.
+- V1 e V2 são idênticas às migrações do JAR anterior, verificadas byte a byte. Flyway ainda emite o aviso de PostgreSQL 18.6 mais novo que a matriz oficialmente testada, mas o banco isolado funcionou. O banco local do usuário não foi acessado.
+
+## Etapa 09 — Passo 9.1: usuários e perfis de acesso (histórico)
+
+Os comandos de acesso à API abaixo pertencem ao passo anterior; na versão atual, use a chave JWT e os cabeçalhos do passo 9.2.
 
 A migração `V2__criar_usuarios_e_perfis.sql` adiciona duas tabelas sem modificar a V1 nem os registros industriais existentes:
 
@@ -199,7 +362,7 @@ Após finalizar (Ctrl+C), apague as variáveis da sessão ou feche o terminal:
 Remove-Item Env:DB_PASSWORD, Env:RUN_POSTGRES_TESTS, Env:SPRING_PROFILES_ACTIVE, Env:APP_SEED -ErrorAction SilentlyContinue
 ```
 
-A API continua restrita a 127.0.0.1 e sem autenticação. Não utilize o usuário administrador postgres na aplicação. No passo 8.6, o backend estava em 0.8.0-SNAPSHOT e o Angular em 0.8.0; a versão atual é 0.9.0.
+Na etapa 8.6 a API estava restrita a 127.0.0.1 e ainda não tinha autenticação. O passo 9.2 protege a API no perfil postgres. Não utilize o usuário administrador postgres na aplicação. No passo 8.6, o backend estava em 0.8.0-SNAPSHOT e o Angular em 0.8.0; a versão atual é frontend 0.9.2 / backend 0.9.1, com JWT no perfil postgres.
 
 **Validação histórica do passo 8.3:** 12 testes Java aprovados com PostgreSQL 18.6 isolado (11 anteriores e 1 de conexão real). O JAR foi compilado, iniciado e testado via HTTP na rota /api/banco, além de /api/saude e /api/maquinas. Não foi executado contra o banco do usuário. O frontend não foi modificado neste passo.
 
@@ -243,10 +406,10 @@ Para empacotar e executar o JAR (alternativa ao spring-boot:run):
 
 ```powershell
 mvn clean package
-java -jar target/gestao-producao-industrial-api-0.9.0-SNAPSHOT.jar
+java -jar target/gestao-producao-industrial-api-0.9.1-SNAPSHOT.jar
 ```
 
-Em outro terminal na raiz do projeto, `npm ci` (apenas após atualizar/baixar dependências) e `npm start` iniciam o frontend na porta 4200. Use o perfil postgres conforme as instruções abaixo para integrar as duas aplicações. Não exponha a API a outras redes: não há autenticação. Consulte [backend/README.md](backend/README.md) para os contratos e exemplos de testes.
+Em outro terminal na raiz do projeto, `npm ci` (apenas após atualizar/baixar dependências) e `npm start` iniciam o frontend na porta 4200. Use o perfil postgres conforme as instruções abaixo para integrar as duas aplicações. Não exponha a API a outras redes: a segurança ainda está em desenvolvimento. Consulte [backend/README.md](backend/README.md) para os contratos e exemplos de testes.
 
 ## Novidades da etapa 6
 
@@ -438,7 +601,7 @@ Use npm ci na primeira execução ou após mudanças nas dependências. Abra <ht
 
 O modo padrão exige `storage: postgres` em /api/saude. O menu lateral permite alternar explicitamente para **Usar demonstração local**, preservando os dados locais anteriores. Voltar para PostgreSQL não importa dados fictícios. Os IDs e o histórico da API são gerados pelo servidor; os códigos de enum REST são traduzidos para português pelo adaptador. A interface usa snapshot e atualiza os dados depois de cada escrita confirmada. O botão de atualização permite buscar alterações externas; não há sincronização em tempo real.
 
-**Limitações do passo:** o snapshot contém todos os registros, sem paginação no servidor. Gráficos e indicadores continuam calculados no Angular a partir do snapshot, usando a mesma regra de turnos do backend (configure o computador/navegador no fuso America/Sao_Paulo). A API não possui autenticação; não exponha o servidor Angular ou o backend à rede, nem à internet. 
+**Limitações do passo:** o snapshot contém todos os registros, sem paginação no servidor. Gráficos e indicadores continuam calculados no Angular a partir do snapshot, usando a mesma regra de turnos do backend (configure o computador/navegador no fuso America/Sao_Paulo). Na etapa 8.6 a API ainda não possuía autenticação; consulte o passo 9.2 para a proteção atual. Não exponha o servidor Angular ou o backend à rede, nem à internet. 
 
 Se a política do PowerShell impedir npm.ps1, use npm.cmd ci e npm.cmd start. Para encerrar, pressione Ctrl+C em ambos os terminais. A senha nunca deve ser versionada.
 

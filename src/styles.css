@@ -41,3 +41,48 @@
 .connection-panel .connection-hint{font-size:.85rem;color:#687587}
 .sidebar-bottom .reset:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:600px){.connection-panel{margin:12px 0;padding:22px}.local-status{font-size:.72rem}.topbar-right{gap:4px}}
+
+/* Etapa 09.3 — entrada e identidade da sessão */
+.login-layout{min-height:100dvh;display:grid;grid-template-columns:minmax(360px,43%) minmax(0,1fr);background:#f3f6fa}
+.login-overview{display:flex;flex-direction:column;min-width:0;min-height:100%;padding:clamp(28px,4vw,62px);background:radial-gradient(ellipse at 90% 15%,#254876 0%,transparent 54%),linear-gradient(150deg,#142238,#192d48 70%,#14243b);color:#fff}
+.login-identity{display:flex;align-items:center;gap:12px;font-size:17px;font-weight:750;line-height:1.35}
+.login-identity .brand-icon{width:48px;height:48px;flex:none}
+.login-identity small{display:block;color:#b7c9df;font-size:12px;font-weight:500;margin-top:3px}
+.login-overview-content{max-width:510px;margin:auto 0;padding:64px 0}
+.login-overview-content h1{font-size:clamp(30px,3.5vw,52px);line-height:1.16;letter-spacing:-1.4px;color:#f8fbff;margin:0 0 22px}
+.login-overview-content p{max-width:440px;line-height:1.65;color:#c0cfe0;font-size:16px;margin:0 0 35px}
+.login-feature-list{list-style:none;padding:0;margin:0;display:grid;gap:16px}
+.login-feature-list li{display:flex;align-items:center;gap:12px;font-size:14px;color:#d8e4f1;font-weight:550}
+.login-feature-list li span{display:grid;place-items:center;width:40px;height:40px;border:1px solid #49617c;border-radius:10px;background:#ffffff0c;color:#b1cbff;flex:none}
+.login-overview-footer{font-size:12px;color:#9db1c9;margin:0}
+.login-main{display:flex;align-items:center;justify-content:center;padding:36px clamp(20px,5vw,70px);min-width:0}
+.login-card{width:min(100%,460px);padding:40px 38px;background:#fff;border:1px solid #dce4ee;border-radius:18px;box-shadow:0 12px 40px #253e6410}
+.login-card-icon{width:46px;height:46px;display:grid;place-items:center;background:#ecf3ff;color:#2864d3;border-radius:12px;margin-bottom:20px}
+.login-card h2{font-size:28px;letter-spacing:-.7px;margin:0 0 9px;color:#172840}
+.login-intro{color:#607087;line-height:1.55;font-size:14px;margin:0 0 26px}
+.login-form{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:9px}
+.login-form label{font-size:13px;font-weight:700;color:#2b405b;margin-top:6px}
+.login-input{display:flex;min-width:0;width:100%;align-items:center;gap:10px;border:1px solid #d6dfe9;border-radius:8px;min-height:47px;padding:0 12px;color:#74859b;background:#fff}
+.login-input:focus-within{border-color:#3974d8;box-shadow:0 0 0 3px #3974d81c}
+.login-input input{border:0;outline:0!important;box-shadow:none!important;background:transparent;font:inherit;color:#1b2e45;flex:1;width:0;min-width:0;height:45px;padding:0}
+.login-input input::placeholder{color:#8a97a9}
+.login-input lucide-icon{flex:none}
+.login-reveal{border:0;background:transparent;color:#64748b;display:grid;place-items:center;min-width:31px;min-height:36px;cursor:pointer}
+.login-reveal:hover{color:#2864d3}
+.login-submit,.login-demo{width:100%;min-width:0;min-height:46px;justify-content:center;gap:10px}
+.login-submit{margin-top:12px;position:relative}
+.login-divider{display:flex;align-items:center;gap:12px;margin:22px 0;color:#7b8ba0}
+.login-divider span{height:1px;background:#e1e7ef;flex:1}
+.login-disclaimer{text-align:center;font-size:12px;line-height:1.5;color:#758397;margin:12px 0 0}
+.login-error,.login-notice{display:flex;align-items:flex-start;gap:8px;line-height:1.45;font-size:13px;padding:10px 12px;border:1px solid #f3cbd0;background:#fff2f3;color:#9b293a;border-radius:8px;margin-top:5px}
+.login-error lucide-icon,.login-notice lucide-icon{flex:none;margin-top:1px}
+.login-notice{background:#fff7e8;border-color:#edd6af;color:#885913;margin-bottom:12px}
+.sidebar-account{display:flex;gap:9px;align-items:center;padding:12px 0;border-top:1px solid #ffffff20;margin-top:10px;color:#eef4fc;min-width:0}
+.account-avatar{display:grid;place-items:center;flex:none;width:34px;height:34px;background:#2c4568;border-radius:10px;color:#bcd6fc}
+.sidebar-account>div{flex:1;min-width:0}
+.sidebar-account strong{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar-account small{font-size:11px!important;color:#a9bed8!important;margin:2px 0 0!important;display:block}
+.sidebar-logout{flex:none;border:0;border-radius:6px;display:grid;place-items:center;width:34px;height:34px;background:#ffffff0c;color:#dce7f4;cursor:pointer}
+.sidebar-logout:hover{background:#ffffff20}
+@media(max-width:900px){.login-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}.login-overview{padding:26px}.login-main{padding:22px}.login-card{padding:30px 24px}}
+@media(max-width:680px){.login-layout{display:flex;flex-direction:column;min-height:100dvh}.login-overview{min-height:0;padding:20px 22px}.login-overview-content,.login-overview-footer{display:none}.login-main{flex:1;padding:24px 16px;align-items:flex-start}.login-card{max-width:460px;padding:26px 22px;border-radius:13px;box-shadow:none}.login-card h2{font-size:25px}.login-card-icon{margin-bottom:14px}.login-intro{margin-bottom:18px}.login-identity .brand-icon{width:42px;height:42px}}

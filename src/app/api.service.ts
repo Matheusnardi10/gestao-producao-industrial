@@ -20,6 +20,7 @@ export class ApiService {
 }
 export function apiMessage(error:unknown):string{
   if(error instanceof HttpErrorResponse){
+    if(error.status===401)return 'Sessão expirada ou inválida. Entre novamente.';
     if(error.status===0||error.status>=500)return 'Não foi possível comunicar com a API. Verifique o backend e o PostgreSQL.';
     if(typeof error.error?.message==='string'){
       const fields=error.error.fields;
