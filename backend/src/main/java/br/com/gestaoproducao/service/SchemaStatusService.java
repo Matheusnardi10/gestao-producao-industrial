@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 @Profile("postgres")
 public class SchemaStatusService {
     private static final List<String> EXPECTED = List.of(
-        "apontamentos", "apuracoes", "manutencoes", "maquinas", "operadores",
+        "apontamentos", "apuracoes", "auditoria", "manutencoes", "maquinas", "operadores",
         "ordem_eventos", "ordens_producao", "paradas", "perfis_acesso", "produtos", "setores", "usuarios");
     private final JdbcTemplate jdbc;
     private final Flyway flyway;

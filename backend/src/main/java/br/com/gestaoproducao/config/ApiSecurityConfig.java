@@ -50,6 +50,7 @@ public class ApiSecurityConfig {
             .requestMatchers(HttpMethod.GET,"/api/saude").permitAll()
             .requestMatchers(HttpMethod.POST,"/api/auth/login").permitAll()
             .requestMatchers(HttpMethod.GET,"/api/auth/me").hasAnyRole(ROLES)
+            .requestMatchers(HttpMethod.GET,"/api/auditoria").hasRole("ADMIN")
             .requestMatchers("/api/usuarios","/api/usuarios/**").hasRole("ADMIN")
             .requestMatchers("/api/banco","/api/banco/**").hasRole("ADMIN")
             .requestMatchers(HttpMethod.GET, INDUSTRIAL).hasAnyRole(ROLES)

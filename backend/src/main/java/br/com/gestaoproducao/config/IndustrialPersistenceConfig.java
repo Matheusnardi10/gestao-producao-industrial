@@ -1,6 +1,7 @@
 package br.com.gestaoproducao.config;
 
 import br.com.gestaoproducao.domain.Domain.*;
+import br.com.gestaoproducao.audit.AuditService;
 import br.com.gestaoproducao.persistence.entity.*;
 import br.com.gestaoproducao.persistence.repository.JpaRecordRepository;
 import br.com.gestaoproducao.repository.*;
@@ -62,7 +63,7 @@ public class IndustrialPersistenceConfig {
      * Deliberately coarse-grained for this single-site portfolio application.
      */
     @Bean @Profile("postgres")
-    IndustrialService postgresIndustrialService(IndustrialStore store,Clock clock,PlatformTransactionManager manager,JdbcTemplate jdbc) {
+    IndustrialService postgresIndustrialService(IndustrialStore store,Clock clock,PlatformTransactionManager manager,JdbcTemplate jdbc,AuditService audit) {
         TransactionTemplate tx=new TransactionTemplate(manager);
         tx.setTimeout(30);
         ProxyFactory proxy=new ProxyFactory(new IndustrialService(store,clock));
@@ -73,7 +74,10 @@ public class IndustrialPersistenceConfig {
                 return tx.execute(status -> {
                     jdbc.execute("SELECT pg_advisory_xact_lock(716480005)");
                     try {
-                        return invocation.proceed();
+                        var actor=audit.authorizeIndustrial(invocation.getMethod().getName(),invocation.getArguments());
+                        Object result=invocation.proceed();
+                        audit.industrial(actor,invocation.getMethod().getName(),invocation.getArguments(),result);
+                        return result;
                     } catch(RuntimeException | Error e) { throw e; }
                     catch(Throwable e) { throw new IllegalStateException(e); }
                 });

@@ -97,3 +97,14 @@
 .sidebar nav a,.sidebar nav .nav-caption{flex-shrink:0}
 .sidebar .identity,.sidebar>.nav-caption,.sidebar-bottom{flex-shrink:0}
 @media(max-height:1000px){.sidebar nav a{padding:9px 12px}.sidebar .catalog-caption{margin-top:14px;margin-bottom:7px}.identity{padding-bottom:22px}.sidebar-bottom{padding-top:12px;gap:9px}}
+/* Audit trail */
+.audit-overview{display:flex;align-items:center;gap:14px;margin-bottom:20px}
+.audit-overview strong{display:block;font-size:27px;margin-top:3px}
+.audit-overview p{margin-left:auto;color:var(--muted);font-size:12px;line-height:1.5;max-width:360px}
+.audit-table{min-width:850px}
+.audit-record-id{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.audit-pages,.audit-pages>div{display:flex;align-items:center;gap:10px}
+.audit-pages{justify-content:space-between;flex-wrap:wrap}
+.audit-pages .secondary{min-height:34px;padding:6px 9px}
+.audit-filters{flex-wrap:wrap}
+@media(max-width:700px){.audit-overview{flex-wrap:wrap}.audit-overview p{width:100%;max-width:none;margin-left:0}}

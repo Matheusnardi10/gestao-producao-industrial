@@ -107,8 +107,8 @@ class PostgresConnectionTest extends br.com.gestaoproducao.security.JwtTestSuppo
         mvc.perform(get("/api/banco/esquema"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("UP"))
-            .andExpect(jsonPath("$.migration").value("3"))
-            .andExpect(jsonPath("$.tableCount").value(12))
+            .andExpect(jsonPath("$.migration").value("4"))
+            .andExpect(jsonPath("$.tableCount").value(13))
             .andExpect(jsonPath("$.missing").isEmpty())
             .andExpect(jsonPath("$.storage").value("postgres"));
     }

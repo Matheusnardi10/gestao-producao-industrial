@@ -1,11 +1,11 @@
 {
   "name": "gestao-producao-industrial",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "private": true,
   "scripts": {
     "start": "ng serve",
     "build": "ng build",
-    "test": "node --experimental-strip-types --test tests/models.test.ts tests/api-contract.test.ts tests/auth-contract.test.ts"
+    "test": "node --experimental-strip-types --test tests/models.test.ts tests/api-contract.test.ts tests/auth-contract.test.ts tests/audit-contract.test.ts"
   },
   "dependencies": {
     "@angular/common": "20.3.0",

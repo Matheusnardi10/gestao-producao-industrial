@@ -182,4 +182,63 @@ class AuthIntegrationTest extends JwtTestSupport {
         mvc.perform(delete("/api/usuarios/"+admin.id()).header("Authorization",bearer)).andExpect(status().isMethodNotAllowed());
         mvc.perform(get("/api/auth/me").header("Authorization",bearer)).andExpect(status().isOk());
     }
+
+    @Test void auditRecordsActorAndCommittedOperationWithoutSecrets() throws Exception {
+        var user=account("ADMIN",true);
+        String bearer=login(user);
+        String payload=mapper.writeValueAsString(Map.of("name","Audit "+UUID.randomUUID(),"description","internal description","status","ACTIVE"));
+        var created=mvc.perform(post("/api/setores").header("Authorization",bearer).contentType("application/json").content(payload))
+            .andExpect(status().isCreated()).andReturn().getResponse();
+        String id=mapper.readTree(created.getContentAsString()).get("id").asText();
+        mvc.perform(put("/api/setores/"+id).header("Authorization",bearer).contentType("application/json").content(payload)).andExpect(status().isOk());
+        mvc.perform(delete("/api/setores/"+id).header("Authorization",bearer)).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/setores/"+id).header("Authorization",bearer)).andExpect(status().isNotFound());
+        String result=mvc.perform(get("/api/auditoria").header("Authorization",bearer).param("username",user.username()).param("resource","SECTOR"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(3))
+            .andExpect(jsonPath("$.items[0].action").value("DELETE"))
+            .andExpect(jsonPath("$.items[0].resourceId").value(id))
+            .andExpect(jsonPath("$.items[0].actorUsername").value(user.username()))
+            .andReturn().getResponse().getContentAsString();
+        assertFalse(result.contains("internal description"));assertFalse(result.contains(TEST_PASSWORD));
+        mvc.perform(get("/api/auditoria").header("Authorization",bearer).param("username",user.username()).param("size","1").param("page","1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(4)).andExpect(jsonPath("$.items.length()").value(1));
+    }
+
+    @Test void auditIsReadOnlyAdminAndLoginThrottleReturns429() throws Exception {
+        var admin=account("ADMIN",true);String bearer="Bearer "+tokens.issue(admin.id()).accessToken();
+        mvc.perform(get("/api/auditoria")).andExpect(status().isUnauthorized());
+        for(String role:new String[]{"SUPERVISOR","OPERATOR","VIEWER"}){
+            String other="Bearer "+tokens.issue(account(role,true).id()).accessToken();
+            mvc.perform(get("/api/auditoria").header("Authorization",other)).andExpect(status().isForbidden());
+        }
+        mvc.perform(post("/api/auditoria").header("Authorization",bearer).contentType("application/json").content("{}")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/auditoria").header("Authorization",bearer).param("size","101")).andExpect(status().isBadRequest());
+        String missing="missing-"+UUID.randomUUID();
+        for(int i=0;i<5;i++)
+            mvc.perform(post("/api/auth/login").with(r->{r.setRemoteAddr("192.0.2.95");return r;}).contentType("application/json")
+                .content(body(missing,"invalid password"))).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/login").with(r->{r.setRemoteAddr("192.0.2.95");return r;}).header("X-Forwarded-For","198.51.100.1")
+            .contentType("application/json").content(body(missing,"invalid password")))
+            .andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"))
+            .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"));
+        var failures=jdbc.queryForObject("SELECT count(*) FROM auditoria WHERE action='LOGIN_FAILURE' AND actor_username IS NULL AND detail IS NULL",Long.class);
+        assertTrue(failures>=5);
+    }
+
+    @Test void userAdministrationAuditsOnlyMetadata() throws Exception {
+        var admin=account("ADMIN",true);String bearer="Bearer "+tokens.issue(admin.id()).accessToken();
+        String login="test-"+UUID.randomUUID();
+        var created=mvc.perform(post("/api/usuarios").header("Authorization",bearer).contentType("application/json")
+            .content(mapper.writeValueAsString(Map.of("username",login,"name","User audit","role","VIEWER","password",TEST_PASSWORD))))
+            .andExpect(status().isCreated()).andReturn().getResponse();
+        String id=mapper.readTree(created.getContentAsString()).get("id").asText();
+        mvc.perform(put("/api/usuarios/"+id).header("Authorization",bearer).contentType("application/json")
+            .content(mapper.writeValueAsString(Map.of("name","Edited","role","OPERATOR","active",false)))).andExpect(status().isOk());
+        mvc.perform(put("/api/usuarios/"+id+"/senha").header("Authorization",bearer).contentType("application/json")
+            .content(mapper.writeValueAsString(Map.of("password",TEST_PASSWORD)))).andExpect(status().isNoContent());
+        String result=mvc.perform(get("/api/auditoria").header("Authorization",bearer).param("resource","USER").param("username",admin.username()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(3)).andExpect(jsonPath("$.items[0].action").value("RESET_PASSWORD"))
+            .andReturn().getResponse().getContentAsString();
+        assertFalse(result.contains(TEST_PASSWORD));assertFalse(result.contains("password_hash"));assertFalse(result.contains("Edited"));
+    }
 }

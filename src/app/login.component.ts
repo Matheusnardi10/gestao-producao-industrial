@@ -17,7 +17,7 @@ import { safeReturnUrl } from './auth-contract';
         <li><span><lucide-icon name="trending-up" [size]="21"/></span>Qualidade e indicadores OEE</li>
       </ul>
     </div>
-    <p class="login-overview-footer">Sistema em desenvolvimento · Versão 0.9.3</p>
+    <p class="login-overview-footer">Sistema em desenvolvimento · Versão 0.9.4</p>
   </section>
   <section class="login-main" aria-labelledby="login-title">
     <div class="login-card">

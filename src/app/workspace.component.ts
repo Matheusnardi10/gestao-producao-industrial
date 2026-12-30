@@ -21,13 +21,14 @@ import { ROLE_LABELS } from './auth-contract';
       @if(auth.mode()==='postgres'&&auth.user()?.role==='ADMIN'){
         <div class="nav-caption catalog-caption">ADMINISTRAÇÃO</div>
         <a routerLink="/usuarios" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="open.set(false)"><lucide-icon name="lock-keyhole" [size]="19"/><span>Usuários</span></a>
+        <a routerLink="/auditoria" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="open.set(false)"><lucide-icon name="clipboard-list" [size]="19"/><span>Auditoria</span></a>
       }
     </nav>
     <div class="sidebar-bottom"><div class="demo-tag"><span class="dot" [class.offline]="store.mode()==='postgres'&&!store.ready()"></span> {{store.mode()==='postgres'?'Banco de dados':'Ambiente demonstrativo'}}</div>
     <button class="reset" [disabled]="store.busy()" (click)="changeMode()"><lucide-icon name="layers" [size]="16"/> {{store.mode()==='postgres'?'Usar demonstração local':'Conectar ao PostgreSQL'}}</button>
     @if(store.mode()==='local'){<button class="reset" (click)="reset()"><lucide-icon name="rotate-ccw" [size]="16"/> Restaurar dados de exemplo</button>}
     @if(auth.user();as user){<div class="sidebar-account"><span class="account-avatar"><lucide-icon name="user-round" [size]="20"/></span><div><strong [title]="user.name">{{user.name}}</strong><small>{{roleLabels[user.role]}}</small></div><button class="sidebar-logout" title="Sair" aria-label="Sair" (click)="logout()"><lucide-icon name="log-out" [size]="19"/></button></div>}
-    <small>Versão 0.9.3</small></div>
+    <small>Versão 0.9.4</small></div>
   </aside>
   <div class="workspace">
     <header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-toggle" aria-label="Abrir menu" [attr.aria-expanded]="open()" (click)="open.set(!open())"><lucide-icon name="menu"/></button><span class="breadcrumb">Produção industrial <lucide-icon name="chevron-right" [size]="15"/> <strong>{{area()}}</strong></span></div><div class="topbar-right"><span class="local-status" role="status"><span class="dot" [class.offline]="store.mode()==='postgres'&&!store.ready()"></span>{{store.mode()==='local'?'Dados locais':store.busy()?'Sincronizando…':store.ready()?'PostgreSQL conectado':'API indisponível'}}</span>
@@ -51,7 +52,7 @@ export class WorkspaceComponent {
   readonly roleLabels=ROLE_LABELS;
   private router=inject(Router);
   private currentUrl=toSignal(this.router.events.pipe(filter((event):event is NavigationEnd=>event instanceof NavigationEnd),map(event=>event.urlAfterRedirects)),{initialValue:this.router.url});
-  area=computed(()=>/^\/usuarios(?:[/?]|$)/.test(this.currentUrl())?'Administração':/^\/(setores|produtos|operadores)(?:[/?]|$)/.test(this.currentUrl())?'Cadastros':'Operação');
+  area=computed(()=>/^\/(usuarios|auditoria)(?:[/?]|$)/.test(this.currentUrl())?'Administração':/^\/(setores|produtos|operadores)(?:[/?]|$)/.test(this.currentUrl())?'Cadastros':'Operação');
   links=[{label:'Visão geral',path:'/',icon:'layout-dashboard'},{label:'Máquinas',path:'/maquinas',icon:'factory'},{label:'Ordens de produção',path:'/ordens',icon:'clipboard-list'},{label:'Apontamentos',path:'/apontamentos',icon:'list-checks'},{label:'Paradas de máquinas',path:'/paradas',icon:'clock-3'},{label:'Qualidade',path:'/qualidade',icon:'package-check'},{label:'Indicadores / OEE',path:'/indicadores',icon:'trending-up'},{label:'Manutenção',path:'/manutencao',icon:'wrench'}];
   catalogs=[{label:'Setores',path:'/setores',icon:'layers'},{label:'Produtos',path:'/produtos',icon:'package'},{label:'Operadores',path:'/operadores',icon:'users'}];
   async changeMode(){

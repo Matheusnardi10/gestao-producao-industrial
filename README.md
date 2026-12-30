@@ -1,6 +1,6 @@
 # Sistema de Gestão de Produção Industrial
 
-**Status: em desenvolvimento ativo | Versão 0.9.3**
+**Status: em desenvolvimento ativo | Versão 0.9.4**
 
 Projeto de portfólio full stack para acompanhar processos industriais, organizar recursos produtivos e analisar indicadores operacionais. O sistema não possui marca comercial e foi desenvolvido para fins de estudo e demonstração; ainda não é destinado à operação industrial real.
 
@@ -17,6 +17,7 @@ Projeto de portfólio full stack para acompanhar processos industriais, organiza
 | Indicadores / OEE | Disponibilidade, desempenho, qualidade, OEE, MTBF e MTTR estimados. |
 | Manutenção | Controle de intervenções preventivas e corretivas. |
 | Usuários | Cadastro, edição, perfis, ativação/desativação e redefinição de senhas pelo administrador. |
+| Auditoria | Histórico de alterações e autenticação, com filtros e paginação, restrito ao administrador. |
 
 A aplicação possui interface responsiva e dois modos independentes: PostgreSQL, com autenticação e persistência via API, e demonstração local, com dados fictícios no navegador. A demonstração não altera nem importa dados do banco.
 
@@ -24,7 +25,7 @@ A aplicação possui interface responsiva e dois modos independentes: PostgreSQL
 
 - **Frontend:** Angular 20, TypeScript, RxJS, CSS e Lucide.
 - **Backend:** Java 21, Spring Boot 3.5.11, Spring Security, JWT, REST, JPA/Hibernate e JDBC.
-- **Banco de dados:** PostgreSQL, migrações Flyway (V1: estrutura industrial; V2: usuários e perfis; V3: versão de autenticação).
+- **Banco de dados:** PostgreSQL, migrações Flyway (V1: estrutura industrial; V2: usuários e perfis; V3: versão de autenticação; V4: auditoria).
 - **Testes:** Node.js Test Runner, JUnit 5 e Spring MockMvc; integração opcional com PostgreSQL.
 - **Ferramentas:** Maven, npm, Git e VS Code.
 
@@ -66,9 +67,17 @@ Consulte a [documentação da API](backend/README.md) para endpoints e contratos
 | Criar apontamentos e abrir/encerrar paradas | Sim | Sim | Sim | Não |
 | Demais operações de escrita industrial | Sim | Sim | Não | Não |
 | Gerenciar usuários e redefinir senhas | Sim | Não | Não | Não |
+| Consultar auditoria | Sim | Não | Não | Não |
 | Diagnósticos do banco | Sim | Não | Não | Não |
 
 O backend verifica o usuário ativo, perfil atual e versão de autenticação em cada requisição protegida. As senhas são armazenadas com BCrypt (custo 12); nunca são retornadas pela API. O JWT HS256 tem duração máxima de 30 minutos e permanece somente em memória no Angular. Recarregar a página exige novo login. Redefinir senha ou alterar o status de uma conta revoga os tokens anteriores; mudar o perfil altera imediatamente as permissões no servidor. O administrador não pode desativar nem rebaixar a própria conta. Não há exclusão definitiva de usuários.
+
+### Auditoria e proteção de login
+
+- O histórico registra data/hora, identificador e login do responsável, perfil, ação, módulo e ID do registro (quando aplicável). Registra metadados de mudanças de perfil/status e transições de ordens. As alterações bem-sucedidas de produção e usuários geram eventos na mesma transação da operação; falhas ou rollback não geram eventos de sucesso.
+- A autenticação registra logins bem-sucedidos e credenciais recusadas (sem identificar o usuário tentado em falhas). Senhas, hashes, JWTs e conteúdo integral de requisições não são registrados. Tentativas já limitadas não geram novas linhas de auditoria.
+- O histórico começa na V4; não reconstrói eventos anteriores. Consultas são paginadas e filtráveis. A API não oferece alteração ou exclusão dos eventos, mas o dono do banco pode modificá-los; não é um log inviolável. Não há política automática de retenção nesta versão.
+- Em cada processo da API, o login limita a 5 tentativas por combinação de origem e nome de usuário normalizado e 30 por origem, em janela de 60 segundos. O limite conta tentativas bem-sucedidas e falhas com payload válido, independentemente da existência da conta. HTTP 429 informa o tempo de espera com Retry-After. O limite é em memória e reiniciar a API o reinicia; o proxy local compartilha a origem. Não é proteção distribuída ou pronta para exposição pública.
 
 ## Executar localmente no Windows
 
@@ -167,21 +176,21 @@ Remove-Item Env:RUN_POSTGRES_TESTS
 
 Os testes utilizam transações revertidas, mas o Flyway aplica migrações no banco configurado. Nunca utilize um banco de produção. Os testes sem PostgreSQL não comprovam a persistência real.
 
-### Validação da versão 0.9.3
+### Validação da versão 0.9.4
 
-- Frontend: 68 testes aprovados e compilação de produção bem-sucedida.
-- Backend: 46 testes aprovados, sem falhas ou testes ignorados, em banco PostgreSQL 18.6 isolado; JAR gerado com sucesso.
-- Migração V3 aplicada sobre uma base V2 de testes, sem recriar as tabelas existentes.
-- Teste integrado em Chromium: cadastro e edição, bloqueio de acesso de Consulta, redefinição de senha, revogação de sessão, ativação/desativação, filtros, proteção do próprio administrador e apresentação em desktop e celular.
+- Frontend: 71 testes aprovados e compilação Angular bem-sucedida.
+- Backend: 52 testes aprovados, sem falhas ou testes ignorados, com PostgreSQL 18.6 isolado e JAR gerado.
+- Migração V4 aplicada sobre banco V3 inicializado com a versão anterior. O Flyway preservou as migrações V1–V3. O Flyway ainda emite aviso de compatibilidade com PostgreSQL 18.6; a integração foi testada nessa versão.
+- Chromium com API e PostgreSQL reais: cadastro industrial e de usuário, consulta e filtro de eventos, acesso de Consulta bloqueado, HTTP 429 e mensagem de espera na tela de login, registro de logins recusados e verificação de largura em dispositivo móvel.
 
 ### Roteiro manual da versão atual
 
-1. Entre como administrador e acesse **Usuários** no menu Administração.
-2. Crie uma conta Consulta com senha de teste exclusiva; confira busca e filtros.
-3. Saia e entre com a nova conta. A tela Usuários não deve aparecer; o acesso direto a /usuarios deve retornar à visão geral.
-4. Entre novamente como administrador, altere o perfil ou redefina a senha da conta de teste.
-5. Confirme que a senha antiga não funciona e que desativar a conta bloqueia o login; reative-a com o administrador.
-6. Confira que os registros industriais anteriores permanecem disponíveis, inclusive após reiniciar o backend.
+1. Entre como administrador, confira os registros existentes e acesse **Auditoria**.
+2. Crie ou altere um setor de teste. Confirme o registro em Auditoria e filtre por módulo, ação e login.
+3. Crie uma conta Consulta de teste ou utilize a anterior; altere seu perfil, redefina sua senha ou status e consulte os eventos.
+4. Entre como Consulta. As telas Usuários e Auditoria não devem aparecer; o acesso direto a /auditoria deve retornar à visão geral.
+5. Com um usuário fictício inexistente, tente entrar cinco vezes com credenciais inválidas em menos de um minuto; a sexta tentativa deve retornar aviso de espera. Aguarde a janela terminar.
+6. Volte à conta administrativa e confira os eventos de login. Reinicie o backend para verificar que o histórico permanece no PostgreSQL.
 
 ## Indicadores industriais
 
@@ -202,13 +211,13 @@ A consolidação do OEE pondera o tempo planejado, não a média simples das por
 - [x] Controle de paradas, qualidade e indicadores OEE.
 - [x] API Java, PostgreSQL, Flyway e integração Angular.
 - [x] Autenticação JWT e gerenciamento de usuários (etapa 9.4).
-- [ ] Revisão integrada de segurança e testes de permissões (etapa 9.5).
-- [ ] Auditoria, proteção contra tentativas repetidas e preparação para deploy.
+- [x] Auditoria, limitação de tentativas de login e revisão integrada das permissões (etapa 9.5).
+- [ ] Preparação para deploy seguro, TLS e revisão de dependências.
 - [ ] Docker, CI/CD e documentação final.
 
 ## Limitações atuais
 
-Protótipo para ambiente local: sem recuperação autônoma de senha, refresh token, revogação no servidor após simples logout, TLS configurado ou auditoria completa. Sem integração com CLPs, sensores ou ERP. Não exponha o servidor na internet. Segredos são definidos por variáveis de ambiente e não devem ser incluídos no repositório.
+Protótipo para ambiente local: sem recuperação autônoma de senha, refresh token, revogação no servidor após simples logout, TLS configurado, limitação distribuída de login, retenção automática ou auditoria inviolável. Sem integração com CLPs, sensores ou ERP. Não exponha o servidor na internet. Segredos são definidos por variáveis de ambiente e não devem ser incluídos no repositório.
 
 ## Autor
 

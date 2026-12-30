@@ -1,6 +1,8 @@
 package br.com.gestaoproducao.security;
 
 import br.com.gestaoproducao.service.BusinessException;
+import br.com.gestaoproducao.audit.AuditService;
+import br.com.gestaoproducao.audit.AuditService.*;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -19,7 +21,8 @@ public class UserAdministration {
     private static final String SELECT="SELECT id,username,name,role_code,active,created_at,updated_at FROM usuarios";
     private final JdbcTemplate jdbc;
     private final AccountPasswords passwords=new AccountPasswords();
-    public UserAdministration(JdbcTemplate jdbc){this.jdbc=jdbc;}
+    private final AuditService audit;
+    public UserAdministration(JdbcTemplate jdbc,AuditService audit){this.jdbc=jdbc;this.audit=audit;}
 
     private static Account row(java.sql.ResultSet r,int n) throws java.sql.SQLException {
         return new Account(r.getObject("id",UUID.class),r.getString("username"),r.getString("name"),
@@ -54,6 +57,7 @@ public class UserAdministration {
             throw BusinessException.conflict("Este nome de usuário já existe.");
         UUID id=UUID.randomUUID();
         jdbc.update("INSERT INTO usuarios(id,username,name,role_code,password_hash,active) VALUES(?,?,?,?,?,true)",id,normalized,cleanName,role.name(),hashed);
+        audit.append(audit.userActor(actor),Action.CREATE,Resource.USER,id.toString(),"ROLE="+role.name());
         return find(id);
     }
     @Transactional
@@ -66,6 +70,7 @@ public class UserAdministration {
             throw BusinessException.conflict("Você não pode alterar seu próprio perfil de administrador ou desativar sua conta.");
         jdbc.update("UPDATE usuarios SET name=?,role_code=?,active=?,updated_at=GREATEST(created_at,clock_timestamp()),auth_version=auth_version+? WHERE id=?",
             cleanName,role.name(),active,old.active()!=active?1:0,id);
+        audit.append(audit.userActor(actor),Action.UPDATE,Resource.USER,id.toString(),"ROLE="+old.role()+"->"+role+"; ACTIVE="+old.active()+"->"+active);
         return find(id);
     }
     @Transactional
@@ -74,5 +79,6 @@ public class UserAdministration {
         authorizeMutation(actor,version);
         find(id);
         jdbc.update("UPDATE usuarios SET password_hash=?,auth_version=auth_version+1,updated_at=GREATEST(created_at,clock_timestamp()) WHERE id=?",hashed,id);
+        audit.append(audit.userActor(actor),Action.RESET_PASSWORD,Resource.USER,id.toString(),null);
     }
 }

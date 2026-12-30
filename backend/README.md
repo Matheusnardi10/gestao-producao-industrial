@@ -1,6 +1,6 @@
 # API REST — Gestão de Produção Industrial
 
-**Em desenvolvimento — versão 0.9.3-SNAPSHOT.** Java 21, Spring Boot 3.5.11 e Maven. O perfil postgres usa Flyway, JPA e JDBC; o perfil padrão é uma demonstração independente em memória. Consulte o [README principal](../README.md) para configurar o banco, JWT e administrador inicial.
+**Em desenvolvimento — versão 0.9.4-SNAPSHOT.** Java 21, Spring Boot 3.5.11 e Maven. O perfil postgres usa Flyway, JPA e JDBC; o perfil padrão é uma demonstração independente em memória. Consulte o [README principal](../README.md) para configurar o banco, JWT e administrador inicial.
 
 ## Executar no Windows
 
@@ -48,6 +48,14 @@ A API fica em `http://127.0.0.1:8080/api`. Dados fictícios são inicializados p
 
 O login é imutável e normalizado; a criação inicia a conta ativa. Não existe DELETE. O administrador não pode rebaixar/desativar a si mesmo. As mutações administrativas usam transação e bloqueio para revalidar a autoridade atual. Senhas de pelo menos 12 caracteres e até 72 bytes UTF-8. Respostas de contas: id, username, name, role, active, createdAt e updatedAt.
 
+### Auditoria (somente ADMIN, perfil postgres)
+
+`GET /api/auditoria?page=0&size=25&resource=SECTOR&action=CREATE&username=admin` retorna `{items,page,size,total}`. Os filtros são opcionais; username é o login exato. Page inicia em zero, size aceita 1–100. IDs de evento são texto para preservar valores bigint; cada evento contém id, occurredAt, actorId, actorUsername, actorRole, action, resource, resourceId e detail.
+
+V4 cria auditoria. Mutações industriais e administrativas registram metadados na mesma transação, sem conteúdo integral dos registros, senhas ou tokens. Logins aceitos e recusados também geram eventos; falhas não armazenam o login tentado. Não existe endpoint de escrita/exclusão do histórico. O usuário proprietário do banco ainda pode alterar os dados fora da API.
+
+Limite de login por processo: 5 tentativas por origem + login normalizado e 30 por origem em 60 segundos, inclusive acertos. O servidor usa a origem da conexão, não o cabeçalho X-Forwarded-For fornecido pelo cliente. Resposta 429 e Retry-After quando excedido. Sem persistência ou coordenação entre instâncias; reiniciar limpa os contadores. Não exponha a API publicamente em seu estado atual.
+
 ## Contratos REST
 
 Prefixo de todas as rotas: `/api`.
@@ -67,7 +75,7 @@ Prefixo de todas as rotas: `/api`.
 Rotas complementares:
 
 - GET /banco — conexão real (somente perfil postgres).
-- GET /banco/esquema — versão da migração (3) e as 12 tabelas industriais/de acesso (somente perfil postgres).
+- GET /banco/esquema — versão da migração (4) e as 13 tabelas industriais/de acesso (somente perfil postgres).
 - GET /saude — estado, versão, modo de armazenamento.
 - GET /snapshot — fotografia coerente dos registros industriais.
 - GET /maquinas/{id}/disponibilidade — AVAILABLE, IN_USE ou UNAVAILABLE.

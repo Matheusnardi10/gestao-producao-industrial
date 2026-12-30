@@ -30,7 +30,7 @@ export function isProtectedApiUrl(url:string):boolean{
 export function safeReturnUrl(value:unknown):string{
   if(typeof value!=='string'||value.length>2048||/[\\\u0000-\u001f\u007f]/.test(value)||value.startsWith('//'))return '/';
   const path=value.split(/[?#]/,1)[0];
-  return /^\/(?:$|(?:maquinas|ordens)(?:\/[A-Za-z0-9_-]+)?$|(?:apontamentos|paradas|indicadores|qualidade|manutencao|setores|produtos|operadores|usuarios)$)/.test(path)?value:'/';
+  return /^\/(?:$|(?:maquinas|ordens)(?:\/[A-Za-z0-9_-]+)?$|(?:apontamentos|paradas|indicadores|qualidade|manutencao|setores|produtos|operadores|usuarios|auditoria)$)/.test(path)?value:'/';
 }
 export function canManage(role:Role|null,local=false):boolean{
   return local||role==='ADMIN'||role==='SUPERVISOR';

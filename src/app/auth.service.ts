@@ -96,6 +96,7 @@ export class AuthService {
 
 export function loginMessage(error:unknown):string{
   if(error instanceof HttpErrorResponse){
+    if(error.status===429){const seconds=Number(error.headers.get('Retry-After'));return 'Muitas tentativas de login. Aguarde '+(Number.isFinite(seconds)&&seconds>0?Math.ceil(seconds):60)+' segundos e tente novamente.';}
     if(error.status===401)return 'Usuário ou senha inválidos. Verifique suas credenciais.';
     if(error.status===400)return 'Verifique o usuário e a senha informados.';
     if(error.status===0||error.status>=500)return 'Não foi possível conectar ao servidor. Verifique se o backend está ativo.';

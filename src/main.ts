@@ -15,6 +15,7 @@ import { RecordsComponent } from './app/records.component';
 import { DetailComponent } from './app/detail.component';
 import { StopsComponent } from './app/stops.component';
 import { QualityComponent } from './app/quality.component';
+import { AuditComponent } from './app/audit.component';
 import { UsersComponent } from './app/users.component';
 import { IndicatorsComponent } from './app/indicators.component';
 registerLocaleData(localePt);
@@ -34,6 +35,7 @@ bootstrapApplication(AppComponent,{providers:[provideHttpClient(withInterceptors
   {path:'setores',component:RecordsComponent,data:{section:'sectors'},title:'Setores | Gestão de Produção'},
   {path:'produtos',component:RecordsComponent,data:{section:'products'},title:'Produtos | Gestão de Produção'},
   {path:'operadores',component:RecordsComponent,data:{section:'operators'},title:'Operadores | Gestão de Produção'},
+  {path:'auditoria',component:AuditComponent,canActivate:[adminGuard],title:'Auditoria | Gestão de Produção'},
   {path:'usuarios',component:UsersComponent,canActivate:[adminGuard],title:'Usuários | Gestão de Produção'},
   {path:'**',redirectTo:''}
   ]}
