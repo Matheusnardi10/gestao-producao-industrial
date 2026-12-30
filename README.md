@@ -1,6 +1,6 @@
 # Sistema de Gestão de Produção Industrial
 
-> **Status: em desenvolvimento ativo** — versão 0.8.0 (etapa 08, passo 8.6).
+> **Status: em desenvolvimento ativo** — versão 0.9.0 (etapa 09, passo 9.1).
 > Projeto de portfólio em evolução. Ainda não indicado para uso em operação industrial real.
 
 Sistema demonstrativo de acompanhamento de operações industriais, sem marca comercial. A API REST independente utiliza Java 21 e Spring Boot 3.5. O perfil postgres utiliza PostgreSQL, Flyway e JPA para persistir as operações da API. O frontend Angular consome a API no modo PostgreSQL e oferece uma demonstração local explicitamente separada.
@@ -16,6 +16,11 @@ Sistema demonstrativo de acompanhamento de operações industriais, sem marca co
 - [x] Etapa 07 — Backend Java / Spring Boot
 - [x] Etapa 08 — PostgreSQL e integração frontend/backend
 - [ ] Etapa 09 — Autenticação, permissões e segurança
+  - [x] 9.1 — Estrutura de usuários e perfis / administrador inicial
+  - [ ] 9.2 — Autenticação e proteção de rotas da API
+  - [ ] 9.3 — Login e sessão no Angular
+  - [ ] 9.4 — Administração de usuários e aplicação das permissões
+  - [ ] 9.5 — Testes integrados de segurança
 - [ ] Etapa 10 — Testes finais, Docker, CI/CD e documentação
 
 ## Funcionalidades
@@ -27,7 +32,77 @@ Sistema demonstrativo de acompanhamento de operações industriais, sem marca co
 - **Manutenção:** intervenções preventivas/corretivas, data, responsável, descrição e status.
 - **Persistência real:** no modo PostgreSQL, alterações são enviadas à API REST; a demonstração local usa localStorage e possui botão para restaurar exemplos. A exclusão de máquinas e ordens vinculadas é bloqueada para preservar as referências.
 
-## Etapa 08 — Passo 8.6: integração Angular, Java e PostgreSQL
+## Etapa 09 — Passo 9.1: usuários e perfis de acesso
+
+A migração `V2__criar_usuarios_e_perfis.sql` adiciona duas tabelas sem modificar a V1 nem os registros industriais existentes:
+
+- `perfis_acesso`: quatro perfis de referência, ADMIN (Administrador), SUPERVISOR (Supervisor), OPERATOR (Operador) e VIEWER (Consulta).
+- `usuarios`: UUID, login único normalizado em minúsculas, nome, hash BCrypt, perfil obrigatório, estado ativo e datas de criação/atualização. Cada usuário tem um perfil neste estágio. O cadastro de operadores industriais continua separado dos usuários de acesso.
+
+O administrador inicial não é criado pela migração e não existe senha padrão. A criação é local, opt-in, transacional e serializada; se já houver qualquer usuário, a operação não cria outro nem altera suas credenciais. O algoritmo BCrypt usa custo 12 e salt aleatório, com mínimo de 12 caracteres e máximo de 72 bytes UTF-8. Nunca registre ou envie senhas ou hashes; o script abaixo lê a senha interativamente. Use uma senha exclusiva, diferente da senha do PostgreSQL. A aplicação usa Spring Security Crypto apenas para hash de senha.
+
+**Limite desta entrega:** os perfis são uma base de dados para a etapa de autenticação, não permissões efetivamente aplicadas. Ainda não existe login, JWT, endpoint de usuários, autenticação ou autorização. A API industrial continua aberta no loopback e não deve ser exposta à rede externa. A demonstração em memória continua independente e não possui usuários. Não use este sistema em produção.
+
+### Atualizar e validar no Windows
+
+1. Pare Angular e backend com Ctrl+C. Preserve a pasta `.git` e o banco atual. Recomenda-se um backup (fora da pasta do repositório) antes de qualquer migração:
+
+```powershell
+& "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" -h localhost -U gestao_industrial_app -d gestao_producao_industrial -Fc -f "$env:USERPROFILE\gestao-industrial-antes-v2.dump"
+```
+
+2. Na pasta `backend`, execute os testes com PostgreSQL, sem ativar o administrador inicial:
+
+```powershell
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/gestao_producao_industrial'
+$env:DB_USER = 'gestao_industrial_app'
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Senha do banco' -AsSecureString)).Password
+$env:RUN_POSTGRES_TESTS = 'true'
+Remove-Item Env:APP_ADMIN_BOOTSTRAP, Env:APP_ADMIN_PASSWORD -ErrorAction SilentlyContinue
+mvn clean test
+```
+
+O Flyway aplica V2 automaticamente, preservando a V1. Os testes de escrita são revertidos. Recomenda-se um banco de testes dedicado; não execute em produção. Sem a variável RUN_POSTGRES_TESTS, os testes PostgreSQL são ignorados.
+
+3. Após os testes, inicialize a API com o administrador inicial, somente uma vez:
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE = 'postgres'
+$env:APP_ADMIN_BOOTSTRAP = 'true'
+$env:APP_ADMIN_USERNAME = 'admin'
+$env:APP_ADMIN_NAME = 'Administrador'
+$env:APP_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Crie a senha do administrador do sistema' -AsSecureString)).Password
+mvn spring-boot:run
+```
+
+Aguarde a mensagem de administrador criado ou provisionamento ignorado caso já existam usuários. Em outro terminal, confira `Invoke-RestMethod http://localhost:8080/api/banco/esquema`: migração `"2"`, 12 tabelas (além do histórico do Flyway), `missing: []`.
+
+4. No psql, conectado ao banco como `gestao_industrial_app`, execute consultas que **não mostram hashes nem senhas**:
+
+```sql
+SELECT code, name FROM perfis_acesso ORDER BY code;
+SELECT username, name, role_code, active FROM usuarios ORDER BY username;
+SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank;
+```
+
+5. Pare a API com Ctrl+C, limpe as variáveis de provisionamento e reinicie normalmente, mantendo DB_PASSWORD e o perfil postgres no terminal:
+
+```powershell
+Remove-Item Env:APP_ADMIN_BOOTSTRAP, Env:APP_ADMIN_USERNAME, Env:APP_ADMIN_NAME, Env:APP_ADMIN_PASSWORD -ErrorAction SilentlyContinue
+mvn spring-boot:run
+```
+
+A conta permanece no banco e não é recriada. Feche o terminal ao terminar para limpar também a senha de conexão. Não salve credenciais no código, no README, em scripts versionados ou no GitHub.
+
+### Validação do passo 9.1
+
+- Java 21 / Maven: 29 testes aprovados (14 sem banco e 15 com PostgreSQL 18.6 real isolado), zero falhas, erros ou ignorados; `mvn clean package` finalizou com sucesso.
+- Angular: 55 testes aprovados e compilação de produção concluída. Não houve alterações funcionais na interface além da versão.
+- Atualização real: o JAR 0.8.0 aplicou V1 e cadastrou setores de exemplo em um banco isolado; V2 foi aplicada pela nova versão. Os mesmos registros e IDs de setor foram recuperados após a migração.
+- Provisionamento: o banco não recebeu usuário por padrão; o primeiro administrador foi criado explicitamente, permaneceu após novo início sem provisionamento e não foi duplicado nem teve a senha substituída ao repetir o provisionamento com outra senha. Nenhuma rota pública de usuários foi implementada.
+- O Flyway continua emitindo aviso de que PostgreSQL 18.6 é mais novo que sua versão oficialmente testada; essa migração e os testes passaram no PostgreSQL 18.6 isolado. O banco do usuário não foi acessado.
+
+## Etapa 08 — Integração Angular, Java e PostgreSQL (histórico)
 
 - [x] 8.1 — Instalação e verificação do PostgreSQL
 - [x] 8.2 — Banco e usuário da aplicação
@@ -74,7 +149,7 @@ $env:RUN_POSTGRES_TESTS = 'true'
 mvn clean test
 ```
 
-A senha fica apenas no ambiente do processo/terminal e não é escrita nos arquivos nem no histórico do comando. Sem `RUN_POSTGRES_TESTS=true`, os nove testes que exigem conexão real são ignorados. Com a variável ativa, o Flyway cria o esquema na primeira execução; os testes de escrita usam transações revertidas, sem manter registros de teste. Os demais testes usam o perfil de memória.
+A senha fica apenas no ambiente do processo/terminal e não é escrita nos arquivos nem no histórico do comando. Sem `RUN_POSTGRES_TESTS=true`, os testes que exigem conexão real são ignorados. Com a variável ativa, o Flyway cria o esquema na primeira execução; os testes de escrita usam transações revertidas, sem manter registros de teste. Os demais testes usam o perfil de memória.
 
 Após os testes, no mesmo terminal:
 
@@ -85,7 +160,7 @@ mvn spring-boot:run
 
 Abra `http://localhost:8080/api/banco`. Deve retornar `status: UP`, nome do banco, usuário, versão do PostgreSQL e `storage: postgres`. O campo storage descreve os registros industriais, e não o estado da conexão. A consulta usa `current_database()`, `current_user` e `current_setting('server_version')` do próprio PostgreSQL. O perfil falha na inicialização caso a conexão não possa ser estabelecida; a API não simula um resultado positivo.
 
-Abra também `http://localhost:8080/api/banco/esquema`. Esperado: `status: UP`, `migration: "1"`, `tableCount: 10`, `missing: []` e `storage: postgres`. No psql conectado ao banco da aplicação, `\dt` mostra as dez tabelas e o histórico Flyway. A seguinte consulta confirma a versão aplicada:
+Abra também `http://localhost:8080/api/banco/esquema`. Na versão atual, esperado: `status: UP`, `migration: "2"`, `tableCount: 12`, `missing: []` e `storage: postgres`. No psql conectado ao banco da aplicação, `\dt` mostra as doze tabelas e o histórico Flyway. A seguinte consulta confirma a versão aplicada:
 
 ```sql
 SELECT version, description, success FROM flyway_schema_history;
@@ -124,7 +199,7 @@ Após finalizar (Ctrl+C), apague as variáveis da sessão ou feche o terminal:
 Remove-Item Env:DB_PASSWORD, Env:RUN_POSTGRES_TESTS, Env:SPRING_PROFILES_ACTIVE, Env:APP_SEED -ErrorAction SilentlyContinue
 ```
 
-A API continua restrita a 127.0.0.1 e sem autenticação. Não utilize o usuário administrador postgres na aplicação. O backend está em 0.8.0-SNAPSHOT, e o Angular em 0.8.0.
+A API continua restrita a 127.0.0.1 e sem autenticação. Não utilize o usuário administrador postgres na aplicação. No passo 8.6, o backend estava em 0.8.0-SNAPSHOT e o Angular em 0.8.0; a versão atual é 0.9.0.
 
 **Validação histórica do passo 8.3:** 12 testes Java aprovados com PostgreSQL 18.6 isolado (11 anteriores e 1 de conexão real). O JAR foi compilado, iniciado e testado via HTTP na rota /api/banco, além de /api/saude e /api/maquinas. Não foi executado contra o banco do usuário. O frontend não foi modificado neste passo.
 
@@ -168,7 +243,7 @@ Para empacotar e executar o JAR (alternativa ao spring-boot:run):
 
 ```powershell
 mvn clean package
-java -jar target/gestao-producao-industrial-api-0.8.0-SNAPSHOT.jar
+java -jar target/gestao-producao-industrial-api-0.9.0-SNAPSHOT.jar
 ```
 
 Em outro terminal na raiz do projeto, `npm ci` (apenas após atualizar/baixar dependências) e `npm start` iniciam o frontend na porta 4200. Use o perfil postgres conforme as instruções abaixo para integrar as duas aplicações. Não exponha a API a outras redes: não há autenticação. Consulte [backend/README.md](backend/README.md) para os contratos e exemplos de testes.

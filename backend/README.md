@@ -1,6 +1,6 @@
 # API REST — Gestão de Produção Industrial
 
-Backend em desenvolvimento (0.8.0-SNAPSHOT, passo 8.6). Java 21, Spring Boot 3.5.11 e Maven. O perfil postgres aplica migrações Flyway, valida as entidades JPA e persiste os registros industriais no PostgreSQL. O perfil padrão mantém a demonstração em memória. O frontend Angular consome a API no perfil postgres por meio do proxy de desenvolvimento. Autenticação e deploy público ainda não foram implementados. Consulte o [README principal](../README.md) para configurar e verificar o perfil postgres.
+Backend em desenvolvimento (0.9.0-SNAPSHOT, passo 9.1). Java 21, Spring Boot 3.5.11 e Maven. O perfil postgres aplica migrações Flyway, valida as entidades JPA e persiste os registros industriais no PostgreSQL. O perfil padrão mantém a demonstração em memória. O frontend Angular consome a API no perfil postgres por meio do proxy de desenvolvimento. A migração V2 cria os perfis e a tabela de usuários; a criação inicial do administrador é opt-in e utiliza BCrypt. Autenticação, autorização e deploy público ainda não foram implementados. Veja os comandos de provisionamento e verificação no passo 9.1 do README principal. Consulte o [README principal](../README.md) para configurar e verificar o perfil postgres.
 
 ## Executar no Windows
 
@@ -46,7 +46,7 @@ Prefixo de todas as rotas: `/api`.
 Rotas complementares:
 
 - GET /banco — conexão real (somente perfil postgres).
-- GET /banco/esquema — versão da migração e tabelas industriais (somente perfil postgres).
+- GET /banco/esquema — versão da migração e as 12 tabelas industriais/de acesso (somente perfil postgres).
 - GET /saude — estado, versão, modo de armazenamento.
 - GET /snapshot — fotografia coerente dos registros em memória.
 - GET /maquinas/{id}/disponibilidade — AVAILABLE, IN_USE ou UNAVAILABLE.

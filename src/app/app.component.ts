@@ -20,7 +20,7 @@ import { DataService } from './data.service';
     <div class="sidebar-bottom"><div class="demo-tag"><span class="dot" [class.offline]="store.mode()==='postgres'&&!store.ready()"></span> {{store.mode()==='postgres'?'Banco de dados':'Ambiente demonstrativo'}}</div>
     <button class="reset" [disabled]="store.busy()" (click)="changeMode()"><lucide-icon name="layers" [size]="16"/> {{store.mode()==='postgres'?'Usar demonstração local':'Conectar ao PostgreSQL'}}</button>
     @if(store.mode()==='local'){<button class="reset" (click)="reset()"><lucide-icon name="rotate-ccw" [size]="16"/> Restaurar dados de exemplo</button>}
-    <small>Versão 0.8.0</small></div>
+    <small>Versão 0.9.0</small></div>
   </aside>
   <div class="workspace">
     <header class="topbar"><div class="topbar-left"><button class="icon-btn mobile-toggle" aria-label="Abrir menu" [attr.aria-expanded]="open()" (click)="open.set(!open())"><lucide-icon name="menu"/></button><span class="breadcrumb">Produção industrial <lucide-icon name="chevron-right" [size]="15"/> <strong>{{area()}}</strong></span></div><div class="topbar-right"><span class="local-status" role="status"><span class="dot" [class.offline]="store.mode()==='postgres'&&!store.ready()"></span>{{store.mode()==='local'?'Dados locais':store.busy()?'Sincronizando…':store.ready()?'PostgreSQL conectado':'API indisponível'}}</span>

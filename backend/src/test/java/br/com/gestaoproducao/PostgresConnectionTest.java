@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Opt-in integration check against an actual PostgreSQL instance. */
 @EnabledIfEnvironmentVariable(named="RUN_POSTGRES_TESTS", matches="true")
-@SpringBootTest(properties="app.seed=false")
+@SpringBootTest(properties={"app.seed=false","app.admin.bootstrap=false"})
 @ActiveProfiles("postgres")
 @AutoConfigureMockMvc
 class PostgresConnectionTest {
@@ -106,8 +106,8 @@ class PostgresConnectionTest {
         mvc.perform(get("/api/banco/esquema"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("UP"))
-            .andExpect(jsonPath("$.migration").value("1"))
-            .andExpect(jsonPath("$.tableCount").value(10))
+            .andExpect(jsonPath("$.migration").value("2"))
+            .andExpect(jsonPath("$.tableCount").value(12))
             .andExpect(jsonPath("$.missing").isEmpty())
             .andExpect(jsonPath("$.storage").value("postgres"));
     }
