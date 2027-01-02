@@ -10,3 +10,9 @@ backend/target/
 .env
 .env.*
 !.env.example
+
+# Dumps e credenciais locais
+*.dump
+*.backup
+*.sql.gz
+backups/

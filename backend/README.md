@@ -1,6 +1,6 @@
 # API REST — Gestão de Produção Industrial
 
-**Em desenvolvimento — versão 0.9.4-SNAPSHOT.** Java 21, Spring Boot 3.5.11 e Maven. O perfil postgres usa Flyway, JPA e JDBC; o perfil padrão é uma demonstração independente em memória. Consulte o [README principal](../README.md) para configurar o banco, JWT e administrador inicial.
+**Em desenvolvimento — versão 1.0.0.** Java 21, Spring Boot 3.5.16 e Maven. O perfil postgres usa Flyway, JPA e JDBC; o perfil padrão é uma demonstração independente em memória. Consulte o [README principal](../README.md) para configurar o banco, JWT e administrador inicial.
 
 ## Executar no Windows
 

@@ -1,6 +1,6 @@
 # Sistema de Gestão de Produção Industrial
 
-**Status: em desenvolvimento ativo | Versão 0.9.4**
+**Status: em desenvolvimento ativo | Versão 1.0.0 (portfólio local)**
 
 Projeto de portfólio full stack para acompanhar processos industriais, organizar recursos produtivos e analisar indicadores operacionais. O sistema não possui marca comercial e foi desenvolvido para fins de estudo e demonstração; ainda não é destinado à operação industrial real.
 
@@ -23,11 +23,11 @@ A aplicação possui interface responsiva e dois modos independentes: PostgreSQL
 
 ## Tecnologias
 
-- **Frontend:** Angular 20, TypeScript, RxJS, CSS e Lucide.
-- **Backend:** Java 21, Spring Boot 3.5.11, Spring Security, JWT, REST, JPA/Hibernate e JDBC.
+- **Frontend:** Angular 20.3.36, TypeScript, RxJS, CSS e Lucide.
+- **Backend:** Java 21, Spring Boot 3.5.16, Spring Security, JWT, REST, JPA/Hibernate e JDBC.
 - **Banco de dados:** PostgreSQL, migrações Flyway (V1: estrutura industrial; V2: usuários e perfis; V3: versão de autenticação; V4: auditoria).
 - **Testes:** Node.js Test Runner, JUnit 5 e Spring MockMvc; integração opcional com PostgreSQL.
-- **Ferramentas:** Maven, npm, Git e VS Code.
+- **Ferramentas:** Maven, npm, Git e VS Code; Docker Compose e GitHub Actions.
 
 ## Arquitetura
 
@@ -51,9 +51,15 @@ gestao-producao-industrial/
 │   ├── src/main/resources/db/migration/
 │   ├── src/test/java/  # Testes Java
 │   └── pom.xml
+├── .github/workflows/  # Integração contínua
+├── docker/             # Configuração Nginx e PostgreSQL
+├── docs/               # Guias de Docker e CI
+├── scripts/            # Configuração e teste integrado
+├── compose.yaml
 ├── proxy.conf.json
 ├── angular.json
 ├── package.json
+├── CHANGELOG.md
 └── README.md
 ```
 
@@ -79,7 +85,20 @@ O backend verifica o usuário ativo, perfil atual e versão de autenticação em
 - O histórico começa na V4; não reconstrói eventos anteriores. Consultas são paginadas e filtráveis. A API não oferece alteração ou exclusão dos eventos, mas o dono do banco pode modificá-los; não é um log inviolável. Não há política automática de retenção nesta versão.
 - Em cada processo da API, o login limita a 5 tentativas por combinação de origem e nome de usuário normalizado e 30 por origem, em janela de 60 segundos. O limite conta tentativas bem-sucedidas e falhas com payload válido, independentemente da existência da conta. HTTP 429 informa o tempo de espera com Retry-After. O limite é em memória e reiniciar a API o reinicia; o proxy local compartilha a origem. Não é proteção distribuída ou pronta para exposição pública.
 
-## Executar localmente no Windows
+## Executar com Docker (opção recomendada para experimentar)
+
+Docker Desktop + Compose permitem executar Angular, API Java e PostgreSQL em três containers. Na raiz, com Docker Desktop aberto:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\configurar-docker.ps1
+docker compose up -d --build
+```
+
+Abra [http://localhost:4200](http://localhost:4200). O script cria um .env local com credenciais geradas; guarde a senha inicial. Após entrar, altere a senha e desative bootstrap, conforme [guia Docker](docs/DOCKER.md).
+
+**Atenção:** o Docker cria um banco separado em volume persistente. O PostgreSQL do Windows não é alterado. Consulte o guia para migração opcional dos dados, comandos de manutenção e backup. Não use down -v se quiser preservar os dados.
+
+## Executar localmente no Windows (sem Docker)
 
 ### Pré-requisitos
 
@@ -151,6 +170,10 @@ npm start
 
 Abra [http://localhost:4200](http://localhost:4200). Entre com a conta criada ou escolha demonstração local. Não use a senha do PostgreSQL na tela de login. `npm ci` é necessário na primeira instalação ou quando as dependências/lockfile mudarem, não a cada execução.
 
+## Integração contínua
+
+O workflow [CI - Gestão Industrial](.github/workflows/ci.yml) executa os testes e builds do frontend, do backend com PostgreSQL e o smoke test dos containers, incluindo persistência após recriação. Consulte o [guia CI](docs/CI.md). A sintaxe foi validada por actionlint, e o smoke test passou contra a aplicação nativa com PostgreSQL 18.6, incluindo reinício e persistência. O resultado remoto estará disponível na aba Actions após o push.
+
 ## Testes
 
 Na raiz:
@@ -176,12 +199,15 @@ Remove-Item Env:RUN_POSTGRES_TESTS
 
 Os testes utilizam transações revertidas, mas o Flyway aplica migrações no banco configurado. Nunca utilize um banco de produção. Os testes sem PostgreSQL não comprovam a persistência real.
 
-### Validação da versão 0.9.4
+### Validação da versão 1.0.0
 
-- Frontend: 71 testes aprovados e compilação Angular bem-sucedida.
-- Backend: 52 testes aprovados, sem falhas ou testes ignorados, com PostgreSQL 18.6 isolado e JAR gerado.
-- Migração V4 aplicada sobre banco V3 inicializado com a versão anterior. O Flyway preservou as migrações V1–V3. O Flyway ainda emite aviso de compatibilidade com PostgreSQL 18.6; a integração foi testada nessa versão.
-- Chromium com API e PostgreSQL reais: cadastro industrial e de usuário, consulta e filtro de eventos, acesso de Consulta bloqueado, HTTP 429 e mensagem de espera na tela de login, registro de logins recusados e verificação de largura em dispositivo móvel.
+- Frontend: 71 testes aprovados, compilação Angular bem-sucedida após instalação limpa com npm ci.
+- Backend: 52 testes aprovados, sem falhas ou testes ignorados, incluindo PostgreSQL 18.6 isolado e JAR gerado.
+- As migrações V1–V4 foram preservadas; o Flyway continua emitindo aviso de compatibilidade com PostgreSQL 18.6, embora os testes reais tenham passado.
+- Teste integrado com frontend compilado servido pelo Nginx local, API Java e banco PostgreSQL recém-criado: login, permissões, auditoria e cadastro confirmados; setor, conta e histórico persistiram após reinício da API e do banco.
+- Chromium: login, navegação, auditoria, dashboard, usuários, setores e responsividade em largura de 390 px aprovados sem erros JavaScript.
+- Docker Compose: configuração validada; actionlint aprovou o workflow. As execuções em containers e no GitHub Actions ainda precisam ser comprovadas no primeiro push.
+- Dependências: Angular/CLI e Spring Boot atualizados dentro das respectivas linhas principais. O npm audit --omit=dev não apontou alertas; a auditoria completa ainda indica 19 alertas em ferramentas de desenvolvimento (12 moderados, 5 altos e 2 críticos). Não foi aplicada atualização forçada para uma nova versão principal. O servidor de desenvolvimento deve permanecer local. Não foi realizada uma auditoria completa de dependências Java, das imagens ou um pentest.
 
 ### Roteiro manual da versão atual
 
@@ -212,12 +238,19 @@ A consolidação do OEE pondera o tempo planejado, não a média simples das por
 - [x] API Java, PostgreSQL, Flyway e integração Angular.
 - [x] Autenticação JWT e gerenciamento de usuários (etapa 9.4).
 - [x] Auditoria, limitação de tentativas de login e revisão integrada das permissões (etapa 9.5).
-- [ ] Preparação para deploy seguro, TLS e revisão de dependências.
-- [ ] Docker, CI/CD e documentação final.
+- [x] Arquivos Docker e Compose (etapa 10.1); execução real a validar em ambiente com Docker.
+- [x] CI com GitHub Actions (10.2); primeira execução remota a validar.
+- [x] Revisão final do escopo local (10.3), versão 1.0.0.
+- [ ] Validar execução Docker e CI remoto; migrar ferramentas de desenvolvimento para versões sem os alertas restantes.
+- [ ] Preparação para deploy seguro, TLS e auditoria de segurança completa.
 
 ## Limitações atuais
 
 Protótipo para ambiente local: sem recuperação autônoma de senha, refresh token, revogação no servidor após simples logout, TLS configurado, limitação distribuída de login, retenção automática ou auditoria inviolável. Sem integração com CLPs, sensores ou ERP. Não exponha o servidor na internet. Segredos são definidos por variáveis de ambiente e não devem ser incluídos no repositório.
+
+## Histórico de versões
+
+Consulte o [CHANGELOG](CHANGELOG.md).
 
 ## Autor
 

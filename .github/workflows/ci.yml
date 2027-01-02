@@ -1,0 +1,135 @@
+name: CI - Gestão Industrial
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Angular - testes e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    name: Java - testes com PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-postgres-password
+          POSTGRES_DB: gestao_producao_industrial
+          DB_PASSWORD: ci-only-app-password
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d gestao_producao_industrial"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Criar usuário JDBC sem privilégios de superusuário
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d gestao_producao_industrial < docker/01-app.sql
+      - name: Compilar e testar API (inclui testes reais de persistência)
+        working-directory: backend
+        env:
+          DB_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports['5432'] }}/gestao_producao_industrial
+          DB_USER: gestao_industrial_app
+          DB_PASSWORD: ci-only-app-password
+          RUN_POSTGRES_TESTS: 'true'
+        run: mvn -B -ntp clean verify
+
+  containers:
+    name: Docker - integração e persistência
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: gpi-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Gerar segredos exclusivos do ambiente temporário
+        shell: bash
+        run: |
+          umask 077
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
+            echo "DB_PASSWORD=$(openssl rand -hex 32)"
+            echo "APP_JWT_SECRET=$(openssl rand -base64 32)"
+            echo "APP_ADMIN_BOOTSTRAP=true"
+            echo "APP_ADMIN_USERNAME=admin"
+            echo "APP_ADMIN_PASSWORD=$(openssl rand -hex 24)"
+            echo "APP_HTTP_PORT=4200"
+          } > "$RUNNER_TEMP/gpi.env"
+      - name: Validar e iniciar os containers
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/gpi.env" config --quiet
+          docker compose --env-file "$RUNNER_TEMP/gpi.env" up -d --build --wait --wait-timeout 180
+          docker compose --env-file "$RUNNER_TEMP/gpi.env" ps
+          docker compose --env-file "$RUNNER_TEMP/gpi.env" exec -T db psql -U postgres -d gestao_producao_industrial -tAc "SELECT rolsuper FROM pg_roles WHERE rolname='gestao_industrial_app'" | grep -qx f
+      - name: Testar rotas, autenticação, CRUD e auditoria
+        shell: bash
+        run: |
+          set -a
+          source "$RUNNER_TEMP/gpi.env"
+          set +a
+          node scripts/smoke-compose.mjs initial "$RUNNER_TEMP/gpi-state.json"
+      - name: Recriar containers mantendo o volume e verificar dados
+        shell: bash
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/gpi.env" down
+          docker compose --env-file "$RUNNER_TEMP/gpi.env" up -d --wait --wait-timeout 180
+          set -a
+          source "$RUNNER_TEMP/gpi.env"
+          set +a
+          node scripts/smoke-compose.mjs verify "$RUNNER_TEMP/gpi-state.json"
+      - name: Diagnosticar falhas
+        if: failure()
+        run: docker compose --env-file "$RUNNER_TEMP/gpi.env" logs --no-color --tail 80
+      - name: Limpar somente os recursos temporários desta execução
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/gpi.env" ]; then
+            docker compose --env-file "$RUNNER_TEMP/gpi.env" down -v --remove-orphans
+            rm -f "$RUNNER_TEMP/gpi.env" "$RUNNER_TEMP/gpi-state.json"
+          fi

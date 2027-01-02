@@ -1,0 +1,11 @@
+**
+!package.json
+!package-lock.json
+!angular.json
+!tsconfig.json
+!tsconfig.app.json
+!src/
+!src/**
+!docker/
+!docker/nginx.conf
+!Dockerfile
