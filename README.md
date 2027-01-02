@@ -4,6 +4,14 @@
 
 Projeto de portfólio full stack para acompanhar processos industriais, organizar recursos produtivos e analisar indicadores operacionais. O sistema não possui marca comercial e foi desenvolvido para fins de estudo e demonstração; ainda não é destinado à operação industrial real.
 
+[![CI - branch main](https://github.com/Matheusnardi10/gestao-producao-industrial/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Matheusnardi10/gestao-producao-industrial/actions/workflows/ci.yml)
+
+## Visão geral do sistema
+
+![Dashboard com produção, qualidade, disponibilidade de máquinas e alertas operacionais](docs/images/visao-geral.webp)
+
+*Captura da versão 1.0.0 em ambiente demonstrativo, com dados fictícios.*
+
 ## Funcionalidades
 
 | Módulo | Recursos |
@@ -21,9 +29,25 @@ Projeto de portfólio full stack para acompanhar processos industriais, organiza
 
 A aplicação possui interface responsiva e dois modos independentes: PostgreSQL, com autenticação e persistência via API, e demonstração local, com dados fictícios no navegador. A demonstração não altera nem importa dados do banco.
 
+## Capturas do sistema
+
+As telas operacionais abaixo utilizam dados fictícios da demonstração local. As telas administrativas foram capturadas em um ambiente de teste conectado ao PostgreSQL.
+
+| Produção e disponibilidade | Ordens de produção |
+|---|---|
+| ![Gráficos de produção, disponibilidade e manutenções](docs/images/dashboard-graficos.webp) | ![Ordens de produção, progresso, prioridade e prazos](docs/images/ordens-producao.webp) |
+| **Máquinas** | **Indicadores industriais / OEE** |
+| ![Cadastro de máquinas e disponibilidade operacional](docs/images/maquinas.webp) | ![OEE calculado para uma apuração de turno válida](docs/images/indicadores-oee.webp) |
+| **Usuários e perfis** | **Auditoria** |
+| ![Gerenciamento de usuários pelo administrador](docs/images/usuarios.webp) | ![Histórico de autenticação e operações](docs/images/auditoria.webp) |
+
+### Autenticação
+
+![Login e opção de demonstração local](docs/images/login.webp)
+
 ## Tecnologias
 
-- **Frontend:** Angular 20.3.36, TypeScript, RxJS, CSS e Lucide.
+- **Frontend:** Angular 21.2.28 (CLI/build 21.2.34), TypeScript, RxJS, CSS e Lucide.
 - **Backend:** Java 21, Spring Boot 3.5.16, Spring Security, JWT, REST, JPA/Hibernate e JDBC.
 - **Banco de dados:** PostgreSQL, migrações Flyway (V1: estrutura industrial; V2: usuários e perfis; V3: versão de autenticação; V4: auditoria).
 - **Testes:** Node.js Test Runner, JUnit 5 e Spring MockMvc; integração opcional com PostgreSQL.
@@ -53,7 +77,7 @@ gestao-producao-industrial/
 │   └── pom.xml
 ├── .github/workflows/  # Integração contínua
 ├── docker/             # Configuração Nginx e PostgreSQL
-├── docs/               # Guias de Docker e CI
+├── docs/               # Guias de Docker e CI e capturas do sistema
 ├── scripts/            # Configuração e teste integrado
 ├── compose.yaml
 ├── proxy.conf.json
@@ -172,7 +196,7 @@ Abra [http://localhost:4200](http://localhost:4200). Entre com a conta criada ou
 
 ## Integração contínua
 
-O workflow [CI - Gestão Industrial](.github/workflows/ci.yml) executa os testes e builds do frontend, do backend com PostgreSQL e o smoke test dos containers, incluindo persistência após recriação. Consulte o [guia CI](docs/CI.md). A sintaxe foi validada por actionlint, e o smoke test passou contra a aplicação nativa com PostgreSQL 18.6, incluindo reinício e persistência. O resultado remoto estará disponível na aba Actions após o push.
+O workflow [CI - Gestão Industrial](.github/workflows/ci.yml) executa os testes e builds do frontend, do backend com PostgreSQL e o smoke test dos containers, incluindo persistência após recriação. Consulte o [guia CI](docs/CI.md). A sintaxe foi validada por actionlint, e o smoke test passou contra a aplicação nativa com PostgreSQL 18.6, incluindo reinício e persistência. A primeira execução da branch main foi aprovada no GitHub Actions (Angular, Java/PostgreSQL e Docker). A revisão posterior para Angular 21 ainda deve ser validada no CI. Consulte a aba Actions para o resultado de cada commit.
 
 ## Testes
 
@@ -201,13 +225,19 @@ Os testes utilizam transações revertidas, mas o Flyway aplica migrações no b
 
 ### Validação da versão 1.0.0
 
-- Frontend: 71 testes aprovados, compilação Angular bem-sucedida após instalação limpa com npm ci.
-- Backend: 52 testes aprovados, sem falhas ou testes ignorados, incluindo PostgreSQL 18.6 isolado e JAR gerado.
-- As migrações V1–V4 foram preservadas; o Flyway continua emitindo aviso de compatibilidade com PostgreSQL 18.6, embora os testes reais tenham passado.
-- Teste integrado com frontend compilado servido pelo Nginx local, API Java e banco PostgreSQL recém-criado: login, permissões, auditoria e cadastro confirmados; setor, conta e histórico persistiram após reinício da API e do banco.
-- Chromium: login, navegação, auditoria, dashboard, usuários, setores e responsividade em largura de 390 px aprovados sem erros JavaScript.
-- Docker Compose: configuração validada; actionlint aprovou o workflow. As execuções em containers e no GitHub Actions ainda precisam ser comprovadas no primeiro push.
-- Dependências: Angular/CLI e Spring Boot atualizados dentro das respectivas linhas principais. O npm audit --omit=dev não apontou alertas; a auditoria completa ainda indica 19 alertas em ferramentas de desenvolvimento (12 moderados, 5 altos e 2 críticos). Não foi aplicada atualização forçada para uma nova versão principal. O servidor de desenvolvimento deve permanecer local. Não foi realizada uma auditoria completa de dependências Java, das imagens ou um pentest.
+- Frontend: 71 testes aprovados na versão inicial e novamente após a migração para Angular 21; build local concluído com sucesso.
+- Backend: 52 testes aprovados na validação inicial, incluindo PostgreSQL 18.6 isolado e geração do JAR.
+- As migrações V1–V4 foram preservadas; o Flyway emitia aviso de compatibilidade com PostgreSQL 18.6, apesar dos testes reais aprovados.
+- Teste integrado inicial: login, permissões, auditoria e cadastro confirmados; setor, conta e histórico persistiram após reinício da API e do banco.
+- Chromium: login, navegação, auditoria, dashboard, usuários, setores e responsividade em largura de 390 px aprovados na validação inicial.
+- Docker Compose: os três serviços ficaram saudáveis no Windows; a persistência foi confirmada após reinício dos containers.
+- GitHub Actions: primeira execução da versão 1.0.0 na main aprovada nos três jobs, incluindo integração e persistência em containers.
+
+### Revisão de segurança em andamento
+
+A branch de revisão migrou o frontend para Angular 21 e passou pelos 71 testes e pelo build local. A nova execução do CI ainda precisa ser confirmada. A análise Docker Scout das imagens locais encontrou vulnerabilidades críticas e altas em dependências Java e pacotes das imagens de frontend, backend e PostgreSQL. A correção e revalidação desses alertas permanecem pendentes. Uma auditoria de dependências não substitui uma revisão de segurança completa.
+
+A versão continua destinada a estudos e demonstração local, não a implantação pública ou operação industrial real.
 
 ### Roteiro manual da versão atual
 
@@ -238,15 +268,18 @@ A consolidação do OEE pondera o tempo planejado, não a média simples das por
 - [x] API Java, PostgreSQL, Flyway e integração Angular.
 - [x] Autenticação JWT e gerenciamento de usuários (etapa 9.4).
 - [x] Auditoria, limitação de tentativas de login e revisão integrada das permissões (etapa 9.5).
-- [x] Arquivos Docker e Compose (etapa 10.1); execução real a validar em ambiente com Docker.
-- [x] CI com GitHub Actions (10.2); primeira execução remota a validar.
+- [x] Arquivos Docker e Compose (etapa 10.1); execução local e persistência validadas.
+- [x] CI com GitHub Actions (10.2); primeira execução remota aprovada na main.
 - [x] Revisão final do escopo local (10.3), versão 1.0.0.
-- [ ] Validar execução Docker e CI remoto; migrar ferramentas de desenvolvimento para versões sem os alertas restantes.
+- [x] Capturas da interface e documentação de apresentação.
+- [x] Migração local para Angular 21 com testes e build aprovados.
+- [ ] Validar revisão de segurança no CI e analisar/corrigir alertas de dependências Java, npm e imagens Docker.
+- [ ] Publicar release 1.0.0 de portfólio após revisão das pendências.
 - [ ] Preparação para deploy seguro, TLS e auditoria de segurança completa.
 
 ## Limitações atuais
 
-Protótipo para ambiente local: sem recuperação autônoma de senha, refresh token, revogação no servidor após simples logout, TLS configurado, limitação distribuída de login, retenção automática ou auditoria inviolável. Sem integração com CLPs, sensores ou ERP. Não exponha o servidor na internet. Segredos são definidos por variáveis de ambiente e não devem ser incluídos no repositório.
+A revisão das vulnerabilidades apontadas pelo Docker Scout ainda não foi concluída. Protótipo para ambiente local: sem recuperação autônoma de senha, refresh token, revogação no servidor após simples logout, TLS configurado, limitação distribuída de login, retenção automática ou auditoria inviolável. Sem integração com CLPs, sensores ou ERP. Não exponha o servidor na internet. Segredos são definidos por variáveis de ambiente e não devem ser incluídos no repositório.
 
 ## Histórico de versões
 
